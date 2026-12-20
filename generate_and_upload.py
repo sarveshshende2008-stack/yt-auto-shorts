@@ -90,7 +90,7 @@ def pick_fresh_topic() -> str:
 
 def build_best_plan(topic: str) -> ShortPlan:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    prompt = f"""
+        prompt = f"""
 Create 3 distinct 35-to-45 second YouTube Short concepts about: "{topic}".
 Angles:
 1. Curiosity gap / mystery hook
@@ -99,12 +99,14 @@ Angles:
 
 Rules for each candidate:
 - Return exactly 6 scenes.
-- Each scene narration must be 1 short spoken sentence (10 to 15 words), no emojis or hashtags.
-- Start scene 1 with an instant hook that stops scrolling.
-- Every image_prompt must show concrete visual action matching: {STYLE_GUIDE}.
-- Keep title under 85 characters, catchy and accurate.
+- Write every narration line in natural conversational Hinglish using English letters only (for example: "Aaj ke match mein ek aisa twist aaya jo kisi ne nahi socha tha").
+- Each scene narration must be 1 punchy spoken sentence (10 to 14 words), no emojis or hashtags.
+- Start scene 1 with an instant curiosity hook.
+- Every image_prompt MUST show people, animals, or objects actively moving mid-action (running, jumping, pointing, flying sparks, rushing crowd, dynamic camera angle, subtle motion lines) matching: {STYLE_GUIDE}.
+- Keep title catchy in Hinglish under 85 characters.
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
+
     for attempt in range(3):
         try:
             response = client.models.generate_content(
@@ -200,18 +202,32 @@ def render_scene_clip(img_path: Path, audio_path: Path, clip_path: Path, idx: in
     dur = media_duration(audio_path)
     fps = 30
     frames = int(dur * fps) + 1
-    zoom_expr = (
-        "min(zoom+0.0012,1.18)"
-        if idx % 2 == 0
-        else "if(eq(on,1),1.16,max(zoom-0.0012,1.0))"
-    )
+    motion = idx % 4
+    if motion == 0:
+        z_expr = "min(zoom+0.0014,1.20)"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = "ih/2-(ih/zoom/2)"
+    elif motion == 1:
+        z_expr = "1.18"
+        x_expr = f"(iw-iw/zoom)*(on/{frames})"
+        y_expr = "ih/2-(ih/zoom/2)"
+    elif motion == 2:
+        z_expr = "1.18"
+        x_expr = f"(iw-iw/zoom)*(1-on/{frames})"
+        y_expr = "ih/2-(ih/zoom/2)"
+    else:
+        z_expr = "1.18"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = f"(ih-ih/zoom)*(1-on/{frames})"
+
     vf = (
         "scale=1080:1920:force_original_aspect_ratio=increase,"
         "crop=1080:1920,"
-        f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':"
         f"d={frames}:s=1080x1920:fps={fps},"
         "format=yuv420p"
     )
+
     subprocess.run(
         [
             "ffmpeg",
@@ -296,12 +312,14 @@ def combine_with_captions(
 
     full_srt = WORK_DIR / "captions.srt"
     full_srt.write_text("\n\n".join(srt_blocks) + "\n", encoding="utf-8")
-
+    
     style = (
-        "FontName=DejaVu Sans,FontSize=15,Bold=1,"
+        "FontName=DejaVu Sans,FontSize=13,Bold=1,"
         "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-        "Outline=2,Alignment=2,MarginV=120"
+        "BackColour=&H80000000,BorderStyle=3,Outline=2,Shadow=0,"
+        "Alignment=2,MarginV=65,MarginL=24,MarginR=24"
     )
+
     subprocess.run(
         [
             "ffmpeg",

@@ -73,19 +73,34 @@ def get_youtube_client():
 
 
 def pick_fresh_topic() -> str:
-
     used = (
         set(HISTORY_FILE.read_text(encoding="utf-8").splitlines())
         if HISTORY_FILE.exists()
         else set()
     )
+    candidates = []
     for url in RSS_FEEDS:
         feed = feedparser.parse(url)
-        for entry in feed.entries:
+        for rank, entry in enumerate(feed.entries[:15]):
             title = entry.get("title", "").strip()
-            if title and title not in used:
-                return title
-    return "One wild everyday science fact most people miss"
+            if not title or title in used:
+                continue
+            raw_traffic = str(entry.get("ht_approx_traffic", "0"))
+            digits = "".join(ch for ch in raw_traffic if ch.isdigit())
+            traffic = int(digits) if digits else 0
+            if "M" in raw_traffic.upper():
+                traffic *= 1_000_000
+            elif "K" in raw_traffic.upper():
+                traffic *= 1_000
+            summary = entry.get("ht_news_item_title", "") or entry.get("summary", "")
+            label = f"{title} — {summary[:120]}" if summary else title
+            candidates.append((traffic, -rank, title, label))
+
+    if not candidates:
+        return "One wild everyday science fact most people miss"
+    candidates.sort(reverse=True)
+    return candidates[0][3]
+
 
 
 def build_best_plan(topic: str) -> ShortPlan:
@@ -441,8 +456,9 @@ def main() -> None:
     video_id = upload_short(youtube, final_mp4, plan)
     print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
 
-    with HISTORY_FILE.open("a", encoding="utf-8") as fh:
-        fh.write(f"{topic}\n")
+        with HISTORY_FILE.open("a", encoding="utf-8") as fh:
+            fh.write(f"{topic.split(' — ')[0]}\n")
+
 
     reply_to_new_comments(youtube, max_replies=5)
 

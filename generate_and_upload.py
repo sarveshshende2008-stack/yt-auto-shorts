@@ -102,7 +102,7 @@ Rules for each candidate:
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -358,7 +358,7 @@ def reply_to_new_comments(youtube, max_replies: int = 5) -> None:
 
         viewer_text = top["snippet"]["textOriginal"]
         reply = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash",
             contents=(
                 "Write one friendly, natural YouTube comment reply (under 18 words, "
                 f"no spam links or hashtags) to: {viewer_text}"

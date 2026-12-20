@@ -1,6 +1,7 @@
 import base64
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import feedparser
@@ -101,14 +102,23 @@ Rules for each candidate:
 - Keep title under 85 characters, catchy and accurate.
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_json_schema=CandidateBatch.model_json_schema(),
-        ),
-    )
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_json_schema=CandidateBatch.model_json_schema(),
+                ),
+            )
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(15)
+
+         
     batch = CandidateBatch.model_validate_json(response.text)
     best = max(
         batch.candidates,

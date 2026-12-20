@@ -194,7 +194,7 @@ def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
         if result.returncode == 0:
             return
         time.sleep(3)
-     raise RuntimeError("edge-tts failed across all fallback voices")
+    raise RuntimeError("edge-tts failed across all fallback voices")
 
 
 

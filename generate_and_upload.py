@@ -105,7 +105,7 @@ def pick_fresh_topic() -> str:
 
 def build_best_plan(topic: str) -> ShortPlan:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-        prompt = f"""
+    prompt = f"""
 Create 3 distinct 35-to-45 second YouTube Short concepts about: "{topic}".
 Angles:
 1. Curiosity gap / mystery hook

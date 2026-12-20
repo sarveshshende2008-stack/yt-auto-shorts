@@ -47,4 +47,3 @@ jobs:
             git diff --cached --quiet || git commit -m "Log uploaded topic"
             git push
           fi
-

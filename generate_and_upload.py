@@ -152,7 +152,7 @@ def generate_image(prompt: str, out_path: Path) -> None:
 
 
 def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
-voices = ["en-IN-NeerjaNeural", "en-US-AndrewNeural", "en-IN-PrabhatNeural"]
+    voices = ["en-IN-NeerjaNeural", "en-US-AndrewNeural", "en-IN-PrabhatNeural"]
     for attempt in range(3):
         voice = voices[attempt]
         result = subprocess.run(

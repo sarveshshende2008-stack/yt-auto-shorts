@@ -120,13 +120,15 @@ Rules for each candidate:
 
 def generate_image(prompt: str, out_path: Path) -> None:
     account_id = os.environ["CLOUDFLARE_ACCOUNT_ID"]
-    token = os.environ["CLOUDFLARE_API_TOKEN"]
-        url = (
+    token = os.environ["CLOUDFLARE_API_TOKEN"] 
+  url = (
         "https://"
+        + "api."
         + "cloudflare.com"
         + f"/client/v4/accounts/{account_id}"
         + "/ai/run/@cf/black-forest-labs/flux-1-schnell"
     )
+
 
     resp = requests.post(
         url,

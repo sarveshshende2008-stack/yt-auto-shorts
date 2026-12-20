@@ -456,7 +456,7 @@ def main() -> None:
     video_id = upload_short(youtube, final_mp4, plan)
     print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
 
-        with HISTORY_FILE.open("a", encoding="utf-8") as fh:
+    with HISTORY_FILE.open("a", encoding="utf-8") as fh:
             fh.write(f"{topic.split(' — ')[0]}\n")
 
 

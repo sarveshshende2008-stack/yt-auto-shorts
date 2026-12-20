@@ -59,18 +59,20 @@ class CandidateBatch(BaseModel):
 def get_youtube_client():
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"],
+        refresh_token="".join(os.environ["YT_REFRESH_TOKEN"].split()).strip("\"'}"),
         token_uri=SCHEME + "oauth2." + "googleapis.com" + "/token",
-        client_id=os.environ["YT_CLIENT_ID"],
-        client_secret=os.environ["YT_CLIENT_SECRET"],
+        client_id="".join(os.environ["YT_CLIENT_ID"].split()),
+        client_secret="".join(os.environ["YT_CLIENT_SECRET"].split()),
         scopes=YOUTUBE_SCOPES,
     )
     return build("youtube", "v3", credentials=creds)
+
 
   
 
 
 def pick_fresh_topic() -> str:
+
     used = (
         set(HISTORY_FILE.read_text(encoding="utf-8").splitlines())
         if HISTORY_FILE.exists()

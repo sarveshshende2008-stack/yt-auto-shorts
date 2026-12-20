@@ -27,7 +27,8 @@ STYLE_GUIDE = {
 }[VISUAL_STYLE]
 
 SCHEME = "https://"
-YOUTUBE_SCOPES = [SCHEME + "www." + "googleapis.com" + "/auth/youtube"]
+YOUTUBE_SCOPES = [SCHEME + "www." + "googleapis.com" + "/auth/youtube.force-ssl"]
+
 RSS_FEEDS = [
     SCHEME + "trends." + "google.com" + "/trending/rss?geo=IN",
     SCHEME + "feeds." + "feedburner.com" + "/gadgets360-latest",

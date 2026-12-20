@@ -152,21 +152,28 @@ def generate_image(prompt: str, out_path: Path) -> None:
 
 
 def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
-    subprocess.run(
-        [
-            "edge-tts",
-            "--voice",
-            "en-IN-PrabhatNeural",
-            "--rate=+6%",
-            "--text",
-            text,
-            "--write-media",
-            str(mp3_path),
-            "--write-subtitles",
-            str(srt_path),
-        ],
-        check=True,
-    )
+voices = ["en-IN-NeerjaNeural", "en-US-AndrewNeural", "en-IN-PrabhatNeural"]
+    for attempt in range(3):
+        voice = voices[attempt]
+        result = subprocess.run(
+            [
+                "edge-tts",
+                "--voice",
+                voice,
+                "--rate=+6%",
+                "--text",
+                text,
+                "--write-media",
+                str(mp3_path),
+                "--write-subtitles",
+                str(srt_path),
+            ]
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(3)
+    raise RuntimeError("edge-tts failed across all fallback voices")
+
 
 
 def media_duration(path: Path) -> float:

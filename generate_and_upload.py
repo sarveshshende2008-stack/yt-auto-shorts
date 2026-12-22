@@ -232,9 +232,10 @@ def render_scene_clip(img_path: Path, audio_path: Path, clip_path: Path, idx: in
     cfg_path = clip_path.with_suffix(".json")
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     subprocess.run(
-        ["blender", "-b", "-P", "render_blender_scene.py", "--", str(cfg_path), str(raw_mp4)],
+        ["blender", "-b", "--python-exit-code", "1", "-P", "render_blender_scene.py", "--", str(cfg_path), str(raw_mp4)],
         check=True,
     )
+    
     subprocess.run(
         [
             "ffmpeg", "-y",

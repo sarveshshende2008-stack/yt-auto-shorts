@@ -106,19 +106,19 @@ def pick_fresh_topic() -> str:
 def build_best_plan(topic: str) -> ShortPlan:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = f"""
-Create 3 distinct 35-to-45 second YouTube Short concepts about: "{topic}".
-Angles:
-1. Curiosity gap / mystery hook
-2. Common myth vs reality
-3. One surprising number or consequence
+Create 3 distinct 26-to-32 second viral YouTube Short story scripts inspired by: "{topic}".
+Styles:
+1. Unbelievable true historical or survival story
+2. Wild human experiment or psychological twist
+3. Crazy real-world heist, invention, or record
 
 Rules for each candidate:
-- Return exactly 6 scenes.
-- Write every narration line in natural conversational Hinglish using English letters only (for example: "Aaj ke match mein ek aisa twist aaya jo kisi ne nahi socha tha").
-- Each scene narration must be 1 punchy spoken sentence (10 to 14 words), no emojis or hashtags.
-- Start scene 1 with an instant curiosity hook.
-- Every image_prompt MUST show people, animals, or objects actively moving mid-action (running, jumping, pointing, flying sparks, rushing crowd, dynamic camera angle, subtle motion lines) matching: {STYLE_GUIDE}.
-- Keep title catchy in Hinglish under 85 characters.
+- Return exactly 5 fast-paced scenes (total spoken length: 25 to 32 seconds).
+- Write every narration line in natural conversational Hindi using Devanagari script, keeping English words (like YouTube, phone, police, bank, AI) in English letters.
+- Each scene narration must be 1 punchy, high-energy sentence (8 to 11 words), no emojis or hashtags.
+- Scene 1 must hook the viewer in the very first 2 seconds with a shocking twist.
+- Scene 5 must end with a loop phrase (like "...kyunki") that flows straight back into Scene 1 on replay.
+- Keep title catchy under 80 characters.
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
 
@@ -172,7 +172,8 @@ def generate_image(prompt: str, out_path: Path) -> None:
 
 
 def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
-    voices = ["en-IN-PrabhatNeural", "en-IN-NeerjaNeural", "en-US-AndrewNeural"]
+    voices = ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "en-IN-PrabhatNeural"]
+    raw_mp3 = mp3_path.with_name(mp3_path.stem + "_raw.mp3")
     for attempt in range(3):
         voice = voices[attempt]
         result = subprocess.run(
@@ -180,18 +181,26 @@ def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
                 "edge-tts",
                 "--voice",
                 voice,
-                "--rate=+10%",
+                "--rate=+14%",
                 "--pitch=-2Hz",
-
                 "--text",
                 text,
                 "--write-media",
-                str(mp3_path),
+                str(raw_mp3),
                 "--write-subtitles",
                 str(srt_path),
             ]
         )
-        if result.returncode == 0:
+        if result.returncode == 0 and raw_mp3.exists():
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-i", str(raw_mp3),
+                    "-af", "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-45dB:stop_periods=-1:stop_duration=0.14:stop_threshold=-45dB",
+                    str(mp3_path),
+                ],
+                check=True,
+            )
             return
         time.sleep(3)
     raise RuntimeError("edge-tts failed across all fallback voices")

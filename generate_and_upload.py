@@ -386,9 +386,10 @@ def main() -> None:
         srt_p = WORK_DIR / f"scene_{idx}.srt"
         clip_p = WORK_DIR / f"clip_{idx}.mp4"
 
-        generate_image(scene.image_prompt, img_p)
+        # generate_image(scene.image_prompt, img_p)
         generate_voice_and_srt(scene.narration, mp3_p, srt_p)
-        render_scene_clip(img_p, mp3_p, clip_p, idx)
+        render_scene_clip(img_p, mp3_p, clip_p, idx, scene.narration)
+
 
         clips.append(clip_p)
         srts.append(srt_p)

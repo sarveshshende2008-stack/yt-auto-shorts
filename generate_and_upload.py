@@ -298,7 +298,7 @@ def combine_with_captions(
         ],
         check=True,
     )
-      import shutil
+    import shutil
     shutil.copy2(merged, output_mp4)
 
     

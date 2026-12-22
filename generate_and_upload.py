@@ -215,64 +215,39 @@ def media_duration(path: Path) -> float:
     return max(float(out), 2.5)
 
 
-def render_scene_clip(img_path: Path, audio_path: Path, clip_path: Path, idx: int) -> None:
+def render_scene_clip(img_path: Path, audio_path: Path, clip_path: Path, idx: int, caption_text: str = "") -> None:
+    import json
     dur = media_duration(audio_path)
-    fps = 30
-    frames = int(dur * fps) + 1
-    motion = idx % 4
-    if motion == 0:
-        z_expr = "min(zoom+0.0014,1.20)"
-        x_expr = "iw/2-(iw/zoom/2)"
-        y_expr = "ih/2-(ih/zoom/2)"
-    elif motion == 1:
-        z_expr = "1.18"
-        x_expr = f"(iw-iw/zoom)*(on/{frames})"
-        y_expr = "ih/2-(ih/zoom/2)"
-    elif motion == 2:
-        z_expr = "1.18"
-        x_expr = f"(iw-iw/zoom)*(1-on/{frames})"
-        y_expr = "ih/2-(ih/zoom/2)"
-    else:
-        z_expr = "1.18"
-        x_expr = "iw/2-(iw/zoom/2)"
-        y_expr = f"(ih-ih/zoom)*(1-on/{frames})"
-
-    vf = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,"
-        f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':"
-        f"d={frames}:s=1080x1920:fps={fps},"
-        "format=yuv420p"
+    gestures = ["reacting", "talking", "talking", "pointing", "thoughtful"]
+    accents = ["#00e5ff", "#ff3d71", "#ffd600", "#00e676", "#a855f7"]
+    cfg = {
+        "duration": dur,
+        "fps": 24,
+        "scene_idx": idx,
+        "gesture": gestures[idx % len(gestures)],
+        "accent": accents[idx % len(accents)],
+        "caption": caption_text,
+    }
+    raw_mp4 = clip_path.with_name(clip_path.stem + "_raw.mp4")
+    cfg_path = clip_path.with_suffix(".json")
+    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+    subprocess.run(
+        ["blender", "-b", "-P", "render_blender_scene.py", "--", str(cfg_path), str(raw_mp4)],
+        check=True,
     )
-
     subprocess.run(
         [
-            "ffmpeg",
-            "-y",
-            "-loop",
-            "1",
-            "-i",
-            str(img_path),
-            "-i",
-            str(audio_path),
-            "-vf",
-            vf,
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "23",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
+            "ffmpeg", "-y",
+            "-i", str(raw_mp4),
+            "-i", str(audio_path),
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-b:a", "128k",
             "-shortest",
             str(clip_path),
         ],
         check=True,
     )
-
 
 def combine_with_captions(
     clips: list[Path], srts: list[Path], durations: list[float], output_mp4: Path

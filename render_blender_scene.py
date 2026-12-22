@@ -46,19 +46,44 @@ def setup_world_and_lights(accent_hex: str):
     mat.diffuse_color = (r, g, b, 1.0)
     ring.data.materials.append(mat)
 
-def load_character_with_action(action_keyword: str):
-    skin_fbx = find_fbx("reacting")
-    bpy.ops.import_scene.fbx(filepath=str(skin_fbx.resolve()), files=[{"name": skin_fbx.name}], directory=str(skin_fbx.parent.resolve()))
-
-    armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise RuntimeError("No armature found in skin FBX")
-    main_arm = armatures[0]
-
-    anim_fbx = find_fbx(action_keyword)
-    if anim_fbx.resolve() != skin_fbx.resolve():
-        before = set(bpy.context.scene.objects)
-        bpy.ops.import_scene.fbx(filepath=str(anim_fbx.resolve()), files=[{"name": anim_fbx.name}], directory=str(anim_fbx.parent.resolve()))
+def import_fbx_clean(fbx_path: Path):
+    from types import SimpleNamespace
+    import sys
+    for mod_path in ["/usr/lib/blender/scripts/addons_core", "/usr/share/blender/scripts/addons_core"]:
+        if mod_path not in sys.path:
+            sys.path.append(mod_path)
+    from io_scene_fbx import import_fbx
+    op = SimpleNamespace(
+        filepath=str(fbx_path.resolve()),
+        directory=str(fbx_path.parent.resolve()),
+        files=[SimpleNamespace(name=fbx_path.name)],
+        report=lambda *a, **kw: None,
+    )
+    import_fbx.load(
+        op,
+        bpy.context,
+        filepath=str(fbx_path.resolve()),
+        use_manual_orientation=False,
+        global_scale=1.0,
+        bake_space_transform=False,
+        use_custom_normals=True,
+        use_image_search=True,
+        use_alpha_decals=False,
+        decal_offset=0.0,
+        use_anim=True,
+        anim_offset=1.0,
+        use_subsurf=False,
+        use_custom_props=True,
+        use_custom_props_enum_as_string=True,
+        ignore_leaf_bones=False,
+        force_connect_children=False,
+        automatic_bone_orientation=False,
+        primary_bone_axis="Y",
+        secondary_bone_axis="X",
+        use_prepost_rot=True,
+        axis_forward="-Z",
+        axis_up="Y",
+    )
 
         added = [o for o in bpy.context.scene.objects if o not in before]
         anim_arms = [o for o in added if o.type == "ARMATURE"]

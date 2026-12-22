@@ -85,6 +85,19 @@ def import_fbx_clean(fbx_path: Path):
         axis_up="Y",
     )
 
+def load_character_with_action(action_keyword: str):
+    skin_fbx = find_fbx("reacting")
+    import_fbx_clean(skin_fbx)
+
+    armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
+    if not armatures:
+        raise RuntimeError("No armature found in skin FBX")
+    main_arm = armatures[0]
+
+    anim_fbx = find_fbx(action_keyword)
+    if anim_fbx.resolve() != skin_fbx.resolve():
+        before = set(bpy.context.scene.objects)
+        import_fbx_clean(anim_fbx)
         added = [o for o in bpy.context.scene.objects if o not in before]
         anim_arms = [o for o in added if o.type == "ARMATURE"]
         if anim_arms and anim_arms[0].animation_data and anim_arms[0].animation_data.action:

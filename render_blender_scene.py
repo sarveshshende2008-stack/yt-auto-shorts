@@ -3,60 +3,13 @@ import json
 import math
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 import bpy
 from mathutils import Vector
 
 def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-def find_fbx(keyword: str) -> Path:
-    files = sorted(Path(".").glob("*.fbx"))
-    for f in files:
-        if keyword.lower() in f.name.lower():
-            return f
-    if not files:
-        raise FileNotFoundError("No .fbx files found in repository root")
-    return files[0]
-
-def import_fbx_clean(fbx_path: Path):
-    for mod_path in ["/usr/lib/blender/scripts/addons_core", "/usr/share/blender/scripts/addons_core"]:
-        if mod_path not in sys.path:
-            sys.path.append(mod_path)
-    from io_scene_fbx import import_fbx
-    op = SimpleNamespace(
-        filepath=str(fbx_path.resolve()),
-        directory=str(fbx_path.parent.resolve()),
-        files=[SimpleNamespace(name=fbx_path.name)],
-        report=lambda *a, **kw: None,
-    )
-    import_fbx.load(
-        op,
-        bpy.context,
-        filepath=str(fbx_path.resolve()),
-        use_manual_orientation=False,
-        global_scale=1.0,
-        bake_space_transform=False,
-        use_custom_normals=True,
-        use_image_search=True,
-        use_alpha_decals=False,
-        decal_offset=0.0,
-        use_anim=True,
-        anim_offset=1.0,
-        use_subsurf=False,
-        use_custom_props=True,
-        use_custom_props_enum_as_string=True,
-        ignore_leaf_bones=False,
-        force_connect_children=False,
-        automatic_bone_orientation=False,
-        primary_bone_axis="Y",
-        secondary_bone_axis="X",
-        use_prepost_rot=True,
-        axis_forward="-Z",
-        axis_up="Y",
-    )
-
-def make_mat(name: str, color, roughness=0.45, emission=0.0):
+def make_mat(name: str, color, roughness=0.35, emission=0.0):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes["Principled BSDF"]
@@ -67,6 +20,18 @@ def make_mat(name: str, color, roughness=0.45, emission=0.0):
         bsdf.inputs["Emission Strength"].default_value = emission
     return mat
 
+def add_beveled_box(name: str, size, loc, mat, bevel_width=0.03):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = size
+    bpy.ops.object.transform_apply(scale=True)
+    bev = obj.modifiers.new(name="Bevel", type="BEVEL")
+    bev.width = bevel_width
+    bev.segments = 3
+    obj.data.materials.append(mat)
+    return obj
+
 def setup_world_and_set(accent_hex: str):
     scene = bpy.context.scene
     engines = bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys()
@@ -75,44 +40,50 @@ def setup_world_and_set(accent_hex: str):
     scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
+    scene.render.use_freestyle = True
+    if scene.view_layers:
+        scene.view_layers[0].freestyle_settings.crease_angle = math.radians(135)
 
     world = bpy.data.worlds.new("World")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs[0].default_value = (0.04, 0.06, 0.12, 1.0)
-    bg.inputs[1].default_value = 0.8
+    bg.inputs[0].default_value = (0.04, 0.06, 0.13, 1.0)
+    bg.inputs[1].default_value = 0.85
 
     r = int(accent_hex[1:3], 16) / 255.0
     g = int(accent_hex[3:5], 16) / 255.0
     b = int(accent_hex[5:7], 16) / 255.0
 
+    # 3D Room Floor & Back Wall
     bpy.ops.mesh.primitive_plane_add(size=14, location=(0, 0, 0))
     bpy.context.active_object.data.materials.append(make_mat("FloorMat", (0.08, 0.11, 0.19), roughness=0.35))
 
     bpy.ops.mesh.primitive_plane_add(size=14, location=(0, 2.4, 3.0), rotation=(math.radians(90), 0, 0))
-    bpy.context.active_object.data.materials.append(make_mat("WallMat", (0.06, 0.09, 0.16), roughness=0.6))
+    bpy.context.active_object.data.materials.append(make_mat("WallMat", (0.06, 0.09, 0.17), roughness=0.55))
 
+    # Glowing 3D Floating Props
     props = []
     for p_i in range(4):
-        px = -1.1 + p_i * 0.75
-        pz = 1.05 + (p_i % 2) * 0.55
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.14, location=(px, 1.55, pz))
+        px = -1.05 + p_i * 0.70
+        pz = 1.15 + (p_i % 2) * 0.48
+        bpy.ops.mesh.primitive_cube_add(size=0.22, location=(px, 1.55, pz))
         obj = bpy.context.active_object
-        obj.data.materials.append(make_mat(f"PropMat_{p_i}", (r, g, b), roughness=0.2, emission=2.8))
+        obj.data.materials.append(make_mat(f"PropMat_{p_i}", (r, g, b), roughness=0.2, emission=3.0))
         props.append((obj, px, pz, p_i))
 
+    # 3-Point Studio Lighting
     key = bpy.data.lights.new("Key", type="AREA")
-    key.energy = 1800
-    key.size = 2.5
+    key.energy = 1900
+    key.size = 2.6
     key.color = (1.0, 0.96, 0.90)
     key_obj = bpy.data.objects.new("Key", key)
     bpy.context.collection.objects.link(key_obj)
-    key_obj.location = (1.8, -2.2, 2.3)
-    key_obj.rotation_euler = (math.radians(62), 0, math.radians(38))
+    key_obj.location = (1.8, -2.2, 2.4)
+    key_obj.rotation_euler = (math.radians(60), 0, math.radians(38))
 
     rim = bpy.data.lights.new("Rim", type="AREA")
-    rim.energy = 2600
+    rim.energy = 2800
     rim.size = 2.0
     rim.color = (r, g, b)
     rim_obj = bpy.data.objects.new("Rim", rim)
@@ -121,9 +92,9 @@ def setup_world_and_set(accent_hex: str):
     rim_obj.rotation_euler = (math.radians(-58), 0, math.radians(-135))
 
     fill = bpy.data.lights.new("Fill", type="AREA")
-    fill.energy = 650
+    fill.energy = 700
     fill.size = 3.0
-    fill.color = (0.65, 0.80, 1.0)
+    fill.color = (0.65, 0.82, 1.0)
     fill_obj = bpy.data.objects.new("Fill", fill)
     bpy.context.collection.objects.link(fill_obj)
     fill_obj.location = (-2.0, -1.8, 1.5)
@@ -131,62 +102,96 @@ def setup_world_and_set(accent_hex: str):
 
     return props
 
-def load_character_with_action(action_keyword: str):
-    skin_fbx = find_fbx("reacting")
-    import_fbx_clean(skin_fbx)
-    armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise RuntimeError("No armature found in skin FBX")
-    main_arm = armatures[0]
+def build_zonked_character(accent_hex: str, gesture: str):
+    r = int(accent_hex[1:3], 16) / 255.0
+    g = int(accent_hex[3:5], 16) / 255.0
+    b = int(accent_hex[5:7], 16) / 255.0
 
-    anim_fbx = find_fbx(action_keyword)
-    if anim_fbx.resolve() != skin_fbx.resolve():
-        before = set(bpy.context.scene.objects)
-        import_fbx_clean(anim_fbx)
-        added = [o for o in bpy.context.scene.objects if o not in before]
-        anim_arms = [o for o in added if o.type == "ARMATURE"]
-        if anim_arms and anim_arms[0].animation_data and anim_arms[0].animation_data.action:
-            new_act = anim_arms[0].animation_data.action.copy()
-            if not main_arm.animation_data:
-                main_arm.animation_data_create()
-            main_arm.animation_data.action = new_act
-        for obj in added:
-            bpy.data.objects.remove(obj, do_unlink=True)
+    skin_mat = make_mat("Skin", (0.96, 0.76, 0.58), roughness=0.4)
+    hoodie_mat = make_mat("Hoodie", (0.12, 0.14, 0.22), roughness=0.45)
+    stripe_mat = make_mat("AccentStripe", (r, g, b), roughness=0.3, emission=0.4)
+    pants_mat = make_mat("Pants", (0.07, 0.08, 0.12), roughness=0.5)
+    hair_mat = make_mat("Hair", (0.09, 0.07, 0.06), roughness=0.45)
+    eye_white = make_mat("EyeWhite", (0.98, 0.98, 1.0), roughness=0.15)
+    pupil_mat = make_mat("Pupil", (0.03, 0.03, 0.05), roughness=0.1)
 
-    bpy.context.view_layer.update()
-    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.parent == main_arm]
-    if not meshes:
-        meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and "Plane" not in o.name and "Icosphere" not in o.name]
+    root = bpy.data.objects.new("CharRoot", None)
+    bpy.context.collection.objects.link(root)
 
-    min_z, max_z = 999.0, -999.0
-    for m in meshes:
-        for v in m.bound_box:
-            w = m.matrix_world @ Vector(v)
-            min_z = min(min_z, w.z)
-            max_z = max(max_z, w.z)
-    height = max(0.01, max_z - min_z)
-    scale_factor = 1.75 / height
-    main_arm.scale = (
-        main_arm.scale.x * scale_factor,
-        main_arm.scale.y * scale_factor,
-        main_arm.scale.z * scale_factor,
-    )
-    bpy.context.view_layer.update()
-    main_arm.location.z -= min_z * scale_factor
-    return main_arm
+    # Legs & Torso
+    leg_l = add_beveled_box("LegL", (0.20, 0.22, 0.62), (-0.12, 0, 0.31), pants_mat, 0.025)
+    leg_r = add_beveled_box("LegR", (0.20, 0.22, 0.62), (0.12, 0, 0.31), pants_mat, 0.025)
+    torso = add_beveled_box("Torso", (0.48, 0.28, 0.62), (0, 0, 0.93), hoodie_mat, 0.035)
+    stripe = add_beveled_box("Stripe", (0.50, 0.29, 0.09), (0, 0, 0.96), stripe_mat, 0.015)
+    for part in (leg_l, leg_r, torso, stripe):
+        part.parent = root
+
+    # Head Pivot & Stylized Block Head
+    head_pivot = bpy.data.objects.new("HeadPivot", None)
+    bpy.context.collection.objects.link(head_pivot)
+    head_pivot.location = (0, 0, 1.26)
+    head_pivot.parent = root
+
+    head = add_beveled_box("Head", (0.46, 0.44, 0.44), (0, 0, 0.24), skin_mat, 0.055)
+    hair_top = add_beveled_box("HairTop", (0.50, 0.48, 0.14), (0, 0.01, 0.44), hair_mat, 0.04)
+    hair_back = add_beveled_box("HairBack", (0.49, 0.12, 0.34), (0, 0.20, 0.28), hair_mat, 0.03)
+    head.parent = head_pivot
+    hair_top.parent = head_pivot
+    hair_back.parent = head_pivot
+
+    # Expressive Eyes & Eyebrows
+    eye_scale_z = 1.25 if gesture == "reacting" else 1.0
+    eyes = []
+    for side, ex in [("L", -0.10), ("R", 0.10)]:
+        ew = add_beveled_box(f"EyeW_{side}", (0.09, 0.04, 0.10 * eye_scale_z), (ex, -0.215, 0.25), eye_white, 0.01)
+        ep = add_beveled_box(f"Pupil_{side}", (0.048, 0.045, 0.062 * eye_scale_z), (ex, -0.222, 0.25), pupil_mat, 0.008)
+        brow_tilt = math.radians(14 if side == "L" else -14) if gesture in ("reacting", "thoughtful") else 0.0
+        eb = add_beveled_box(f"Brow_{side}", (0.11, 0.045, 0.028), (ex, -0.222, 0.33), hair_mat, 0.006)
+        eb.rotation_euler.y = brow_tilt
+        for e_part in (ew, ep, eb):
+            e_part.parent = head_pivot
+        eyes.append((ew, ep))
+
+    # Mouth expression
+    mouth_w = 0.11 if gesture == "reacting" else 0.14
+    mouth_h = 0.075 if gesture == "reacting" else 0.032
+    mouth = add_beveled_box("Mouth", (mouth_w, 0.04, mouth_h), (0, -0.218, 0.13), pupil_mat, 0.008)
+    mouth.parent = head_pivot
+
+    # Articulated Arms (pivoted at shoulders)
+    arm_l_pivot = bpy.data.objects.new("ArmLPivot", None)
+    arm_r_pivot = bpy.data.objects.new("ArmRPivot", None)
+    bpy.context.collection.objects.link(arm_l_pivot)
+    bpy.context.collection.objects.link(arm_r_pivot)
+    arm_l_pivot.location = (-0.33, 0, 1.18)
+    arm_r_pivot.location = (0.33, 0, 1.18)
+    arm_l_pivot.parent = root
+    arm_r_pivot.parent = root
+
+    arm_l = add_beveled_box("ArmL", (0.15, 0.16, 0.44), (0, 0, -0.20), hoodie_mat, 0.025)
+    hand_l = add_beveled_box("HandL", (0.14, 0.15, 0.13), (0, 0, -0.45), skin_mat, 0.025)
+    arm_l.parent = arm_l_pivot
+    hand_l.parent = arm_l_pivot
+
+    arm_r = add_beveled_box("ArmR", (0.15, 0.16, 0.44), (0, 0, -0.20), hoodie_mat, 0.025)
+    hand_r = add_beveled_box("HandR", (0.14, 0.15, 0.13), (0, 0, -0.45), skin_mat, 0.025)
+    arm_r.parent = arm_r_pivot
+    hand_r.parent = arm_r_pivot
+
+    return root, head_pivot, arm_l_pivot, arm_r_pivot, eyes, mouth
 
 def setup_camera(total_frames: int, scene_idx: int):
     cam_data = bpy.data.cameras.new("Camera")
-    cam_data.lens = 50
+    cam_data.lens = 48
     cam_obj = bpy.data.objects.new("Camera", cam_data)
     bpy.context.collection.objects.link(cam_obj)
     bpy.context.scene.camera = cam_obj
 
     shots = [
-        (Vector((0.18, -1.35, 1.38)), Vector((-0.12, -1.15, 1.42)), Vector((0.0, 0.0, 1.36))),
-        (Vector((-0.25, -1.55, 1.32)), Vector((0.15, -1.35, 1.36)), Vector((0.0, 0.0, 1.30))),
-        (Vector((0.0, -1.18, 1.45)), Vector((0.08, -1.05, 1.47)), Vector((0.0, 0.0, 1.43))),
-        (Vector((0.28, -1.50, 1.28)), Vector((-0.18, -1.30, 1.35)), Vector((0.0, 0.0, 1.30))),
+        (Vector((0.16, -1.32, 1.38)), Vector((-0.10, -1.14, 1.42)), Vector((0.0, 0.0, 1.34))),
+        (Vector((-0.24, -1.52, 1.30)), Vector((0.14, -1.32, 1.35)), Vector((0.0, 0.0, 1.26))),
+        (Vector((0.0, -1.15, 1.44)), Vector((0.08, -1.04, 1.46)), Vector((0.0, 0.0, 1.40))),
+        (Vector((0.26, -1.48, 1.26)), Vector((-0.16, -1.28, 1.34)), Vector((0.0, 0.0, 1.26))),
     ]
     start_loc, end_loc, target = shots[scene_idx % len(shots)]
     for f, loc in [(1, start_loc), (total_frames, end_loc)]:
@@ -208,13 +213,8 @@ def render_scene(cfg_path: str, out_mp4: str):
 
     clear_scene()
     props = setup_world_and_set(accent)
-    arm = load_character_with_action(gesture)
+    root, head_p, arm_l, arm_r, eyes, mouth = build_zonked_character(accent, gesture)
     setup_camera(total_frames, scene_idx)
-
-    act_len = 60
-    if arm.animation_data and arm.animation_data.action:
-        fr = arm.animation_data.action.frame_range
-        act_len = max(10, int(fr[1] - fr[0]))
 
     frames_dir = Path(cfg_path).with_name(Path(cfg_path).stem + "_frames")
     frames_dir.mkdir(parents=True, exist_ok=True)
@@ -222,11 +222,39 @@ def render_scene(cfg_path: str, out_mp4: str):
     scene = bpy.context.scene
     scene.render.fps = fps
     for i in range(total_frames):
-        scene.frame_set(1 + (i % act_len))
         t = i / fps
+        # Energetic body bounce, head talk motion, and arm acting
+        root.location.z = abs(math.sin(t * 5.0)) * 0.025
+        head_p.rotation_euler = (
+            math.sin(t * 6.5) * 0.08,
+            math.cos(t * 3.2) * 0.07,
+            math.sin(t * 2.5) * 0.12,
+        )
+        # Talking mouth movement + periodic eye blink
+        mouth.scale.z = 0.6 + abs(math.sin(t * 14.0)) * 0.9
+        blink = 0.12 if (i % 65) in (0, 1, 2) else 1.0
+        for ew, ep in eyes:
+            ew.scale.z = blink
+            ep.scale.z = blink
+
+        if gesture == "reacting":
+            arm_l.rotation_euler = (math.radians(-115) + math.sin(t * 8) * 0.15, math.radians(-18), 0)
+            arm_r.rotation_euler = (math.radians(-115) - math.sin(t * 8) * 0.15, math.radians(18), 0)
+        elif gesture == "pointing":
+            arm_l.rotation_euler = (math.sin(t * 4) * 0.15, math.radians(-8), 0)
+            arm_r.rotation_euler = (math.radians(-95) + math.sin(t * 7) * 0.12, math.radians(10), 0)
+        elif gesture == "thoughtful":
+            arm_l.rotation_euler = (math.radians(-20), math.radians(-10), 0)
+            arm_r.rotation_euler = (math.radians(-105), math.radians(35), math.radians(20))
+        else:
+            arm_l.rotation_euler = (math.radians(-55) + math.sin(t * 7.5) * 0.28, math.radians(-14), 0)
+            arm_r.rotation_euler = (math.radians(-55) - math.sin(t * 7.5) * 0.28, math.radians(14), 0)
+
         for obj, px, pz, p_i in props:
             obj.location.z = pz + math.sin(t * 3.0 + p_i) * 0.08
             obj.rotation_euler.z = t * 1.4 + p_i
+
+        scene.frame_set(i + 1)
         scene.render.filepath = str(frames_dir / f"frame_{i:04d}.png")
         bpy.ops.render.render(write_still=True)
 

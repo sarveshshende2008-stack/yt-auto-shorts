@@ -20,18 +20,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install FFmpeg and fonts
+      - name: Install FFmpeg, Blender, and fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg blender python3-numpy libegl1 libgl1 libxi6 libxkbcommon0 fonts-dejavu-core fonts-noto-core
-
+          sudo apt-get install -y ffmpeg blender python3-numpy libegl1 libgl1 libgl1-mesa-dri mesa-utils libxi6 libxkbcommon0 fonts-dejavu-core fonts-noto-core
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt && python -m playwright install chromium
-
+        run: pip install -r requirements.txt
 
       - name: Generate Short, upload, and reply to comments
         env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -39,13 +39,3 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python generate_and_upload.py
-
-      - name: Save used topic
-        run: |
-          if [ -f used_topics.txt ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@github.com"
-            git add used_topics.txt
-            git diff --cached --quiet || git commit -m "Log uploaded topic"
-            git push
-          fi

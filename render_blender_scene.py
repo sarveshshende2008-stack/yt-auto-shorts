@@ -36,10 +36,11 @@ def setup_world_and_set(accent_hex: str):
     scene = bpy.context.scene
     engines = bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys()
     scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else "BLENDER_EEVEE"
-    scene.render.resolution_x = 720
-    scene.render.resolution_y = 1280
+    scene.render.resolution_x = 540
+    scene.render.resolution_y = 960
     scene.render.resolution_percentage = 100
-    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.file_format = "PNG" 
+    scene.eevee.taa_render_samples = 4
     world = bpy.data.worlds.new("World")
     scene.world = world
     world.use_nodes = True
@@ -200,7 +201,7 @@ def setup_camera(total_frames: int, scene_idx: int):
 def render_scene(cfg_path: str, out_mp4: str):
     cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8"))
     duration = float(cfg["duration"])
-    fps = int(cfg.get("fps", 24))
+    fps = int(cfg.get("fps", 12))
     total_frames = max(12, int(duration * fps))
     scene_idx = int(cfg.get("scene_idx", 0))
     gesture = cfg.get("gesture", "talking")

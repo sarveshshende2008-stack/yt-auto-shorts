@@ -298,67 +298,10 @@ def combine_with_captions(
         ],
         check=True,
     )
+      import shutil
+    shutil.copy2(merged, output_mp4)
 
-    def to_ms(ts: str) -> int:
-        hh, mm, rest = ts.replace(".", ",").split(":")
-        ss, ms = rest.split(",")
-        return ((int(hh) * 60 + int(mm)) * 60 + int(ss)) * 1000 + int(ms)
-
-    def fmt_ms(total_ms: int) -> str:
-        hh, rem = divmod(total_ms, 3_600_000)
-        mm, rem = divmod(rem, 60_000)
-        ss, ms = divmod(rem, 1_000)
-        return f"{hh:02d}:{mm:02d}:{ss:02d},{ms:03d}"
-
-    offset_ms = 0
-    cue_num = 1
-    srt_blocks = []
-    for srt_path, dur in zip(srts, durations):
-        raw = srt_path.read_text(encoding="utf-8").strip()
-        for block in raw.split("\n\n"):
-            lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
-            if len(lines) >= 3 and "-->" in lines[1]:
-                start_s, end_s = [p.strip() for p in lines[1].split("-->")]
-                text = " ".join(lines[2:])
-                srt_blocks.append(
-                    f"{cue_num}\n{fmt_ms(to_ms(start_s) + offset_ms)} --> "
-                    f"{fmt_ms(to_ms(end_s) + offset_ms)}\n{text}"
-                )
-                cue_num += 1
-        offset_ms += int(dur * 1000)
-
-    full_srt = WORK_DIR / "captions.srt"
-    full_srt.write_text("\n\n".join(srt_blocks) + "\n", encoding="utf-8")
     
-    style = (
-        "FontName=DejaVu Sans,FontSize=13,Bold=1,"
-        "PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
-        "BackColour=&H80000000,BorderStyle=3,Outline=2,Shadow=0,"
-        "Alignment=2,MarginV=65,MarginL=24,MarginR=24"
-    )
-
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(merged),
-            "-vf",
-            f"subtitles={full_srt.as_posix()}:force_style='{style}'",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "fast",
-            "-crf",
-            "22",
-            "-c:a",
-            "copy",
-            str(output_mp4),
-        ],
-        check=True,
-    )
-
-
 def upload_short(youtube, video_path: Path, plan: ShortPlan) -> str:
     body = {
         "snippet": {

@@ -40,10 +40,6 @@ def setup_world_and_set(accent_hex: str):
     scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
-    scene.render.use_freestyle = True
-    if scene.view_layers:
-        scene.view_layers[0].freestyle_settings.crease_angle = math.radians(135)
-
     world = bpy.data.worlds.new("World")
     scene.world = world
     world.use_nodes = True

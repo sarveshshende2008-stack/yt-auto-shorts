@@ -66,7 +66,8 @@ def build_best_plan(topic: str) -> ShortCandidate:
 Create 3 distinct 25-to-30 second viral 2D-character-in-3D-world YouTube Short story scripts inspired by: "{topic}".
 Styles:
 1. Shocking true historical event or survival story with real names and numbers
-2. Wild human psychology experiment or physical challenge (like push-ups, focus, memory)
+2. Wild human psychology experiment or mind-bending science discovery
+
 3. Crazy real-world heist, book secret, or invention
 
 Rules for each candidate:
@@ -100,6 +101,7 @@ def generate_voiceover(text: str, mp3_path: Path) -> None:
     if api_key and voice_id:
         r = requests.post(
             f"https://elevenlabs.io{voice_id}",
+
             headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             json={
                 "text": text,

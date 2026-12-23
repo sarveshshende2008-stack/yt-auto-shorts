@@ -1,398 +1,290 @@
-import base64
 import os
-import subprocess
+import json
 import time
+import shutil
+import subprocess
 from pathlib import Path
-
-import feedparser
+from typing import List
 import requests
+import feedparser
+from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from pydantic import BaseModel
 
-# Change between "3D" and "2D" anytime
-VISUAL_STYLE = "3D"
-STYLE_GUIDE = {
-    "2D": (
-        "2D flat vector animation frame, bold clean outlines, expressive character "
-        "design, vibrant editorial colors, vertical 9:16 composition, no text or watermarks"
-    ),
-    "3D": (
-        "3D stylized animated movie render, soft global illumination, rich textures, "
-        "expressive lighting, vertical 9:16 composition, no text or watermarks"
-    ),
-}[VISUAL_STYLE]
-
-SCHEME = "https://"
-YOUTUBE_SCOPES = [SCHEME + "www." + "googleapis.com" + "/auth/youtube.force-ssl"]
-
-RSS_FEEDS = [
-    SCHEME + "trends." + "google.com" + "/trending/rss?geo=IN",
-    SCHEME + "feeds." + "feedburner.com" + "/gadgets360-latest",
-]
-HISTORY_FILE = Path("used_topics.txt")
 WORK_DIR = Path("build")
 WORK_DIR.mkdir(exist_ok=True)
+CLIPS_DIR = Path("clips")
+CLIPS_DIR.mkdir(exist_ok=True)
+PLAN_FILE = Path("story_plan.json")
+HISTORY_FILE = Path("used_topics.txt")
+HISTORY_FILE.touch(exist_ok=True)
+
+RSS_FEEDS = [
+    "https://google.com",
+    "https://google.com",
+]
+
+HERO_DESC = (
+    "the exact same 20-year-old Indian boy mascot in clean 2D flat-shaded cartoon "
+    "animation style with thin dark ink outlines, royal blue hoodie, dark joggers, "
+    "white sneakers, messy black hair, expressive large cartoon eyes"
+)
 
 class Scene(BaseModel):
-    narration: str
-    image_prompt: str
+    narration: str = Field(description="1 punchy spoken sentence in Hinglish (Hindi in Devanagari, English words/numbers in English letters), 8-11 words")
+    motion_prompt: str = Field(description="Detailed step-by-step biomechanical action choreography, prop interaction, 3D room environment, and camera angle for Wan 2.1 I2V")
 
-class ShortPlan(BaseModel):
+class ShortCandidate(BaseModel):
     title: str
     description: str
-    tags: list[str]
-    scenes: list[Scene]
-
-class CandidatePlan(BaseModel):
-    angle: str
+    tags: List[str]
     hook_score: int
     clarity_score: int
     visual_variety_score: int
-    plan: ShortPlan
+    scenes: List[Scene]
 
 class CandidateBatch(BaseModel):
-    candidates: list[CandidatePlan]
+    candidates: List[ShortCandidate]
+
+def pick_fresh_topic() -> str:
+    used = {line.strip().lower() for line in HISTORY_FILE.read_text(encoding="utf-8").splitlines() if line.strip()}
+    for url in RSS_FEEDS:
+        feed = feedparser.parse(url)
+        for entry in feed.entries[:20]:
+            title = entry.get("title", "").strip()
+            if not title or not title.isascii() or title.lower() in used:
+                continue
+            return title
+    return "Psychological trick that controls human focus in 5 seconds"
+
+def build_best_plan(topic: str) -> ShortCandidate:
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    prompt = f"""
+Create 3 distinct 25-to-30 second viral 2D-character-in-3D-world YouTube Short story scripts inspired by: "{topic}".
+Styles:
+1. Shocking true historical event or survival story with real names and numbers
+2. Wild human psychology experiment or physical challenge (like push-ups, focus, memory)
+3. Crazy real-world heist, book secret, or invention
+
+Rules for each candidate:
+- Return exactly 5 fast-paced scenes (total spoken length: 25 to 30 seconds).
+- narration: Write Hindi words in clean Devanagari script, and ALWAYS write English words and numbers in English letters/digits (8 to 11 words per scene, no emojis/hashtags). Scene 1 must hook in 2 seconds; Scene 5 must end with "...kyunki" (क्योंकि) so it loops seamlessly into Scene 1.
+- motion_prompt: Write a rich 45-to-65 word English video-generation prompt starting with "{HERO_DESC}". Describe:
+  1) Exact 3D environment (e.g., cozy 3D library, sunlit 3D bedroom gym, dark 3D vault, rooftop at night)
+  2) Exact starting pose and step-by-step physical motion (e.g., placing palms shoulder-width on the wooden floor, bending elbows to lower chest, pushing up; OR picking up a thick red hardcover book, opening the pages with both hands, pointing at a diagram while explaining)
+  3) Facial expression & camera shot (e.g., determined eyes, medium side-angle tracking shot, 24fps smooth animation).
+- Keep title catchy in English/Hinglish under 75 characters.
+- Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
+"""
+    resp = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=CandidateBatch,
+            temperature=0.85,
+        ),
+    )
+    batch = CandidateBatch.model_validate_json(resp.text)
+    return max(batch.candidates, key=lambda c: c.hook_score + c.clarity_score + c.visual_variety_score)
+
+def generate_voiceover(text: str, mp3_path: Path) -> None:
+    raw_mp3 = mp3_path.with_name(mp3_path.stem + "_raw.mp3")
+    api_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip()
+    success = False
+
+    if api_key and voice_id:
+        r = requests.post(
+            f"https://elevenlabs.io{voice_id}",
+            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "text": text,
+                "model_id": "eleven_flash_v2_5",
+                "voice_settings": {"stability": 0.45, "similarity_boost": 0.78, "style": 0.35},
+            },
+            timeout=45,
+        )
+        if r.status_code == 200 and len(r.content) > 1000:
+            raw_mp3.write_bytes(r.content)
+            success = True
+        else:
+            print(f"ElevenLabs fallback triggered ({r.status_code}): {r.text[:160]}")
+
+    if not success:
+        for voice in ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "en-IN-PrabhatNeural"]:
+            res = subprocess.run(
+                ["edge-tts", "--voice", voice, "--rate=+14%", "--text", text, "--write-media", str(raw_mp3)]
+            )
+            if res.returncode == 0 and raw_mp3.exists():
+                success = True
+                break
+
+    if not success:
+        raise RuntimeError("Both ElevenLabs and edge-tts failed")
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(raw_mp3),
+            "-af", "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-45dB:stop_periods=-1:stop_duration=0.14:stop_threshold=-45dB",
+            str(mp3_path),
+        ],
+        check=True,
+    )
+
+def media_duration(path: Path) -> float:
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        text=True,
+    ).strip()
+    return max(0.5, float(out))
+
+def sync_clip_and_captions(src_mp4: Path, audio_path: Path, out_mp4: Path, caption: str) -> None:
+    dur = media_duration(audio_path)
+    src_dur = media_duration(src_mp4)
+    speed_factor = dur / src_dur
+
+    srt_file = out_mp4.with_suffix(".srt")
+    words = caption.split()
+    chunks = [" ".join(words[k:k+3]) for k in range(0, len(words), 3)] or [caption]
+    step = dur / len(chunks)
+    lines = []
+    for i, ch in enumerate(chunks):
+        def fmt(sec):
+            ms = int(round(sec * 1000))
+            h, rem = divmod(ms, 3600000)
+            m, rem = divmod(rem, 60000)
+            s, ms = divmod(rem, 1000)
+            return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+        lines.append(f"{i+1}\n{fmt(i * step)} --> {fmt((i + 1) * step)}\n{ch}\n")
+    srt_file.write_text("\n".join(lines), encoding="utf-8")
+
+    style = (
+        "FontName=Noto Sans Devanagari,FontSize=15,Bold=1,"
+        "PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,"
+        "BackColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,"
+        "Alignment=2,MarginV=55,MarginL=24,MarginR=24"
+    )
+    vf = (
+        f"setpts={speed_factor:.4f}*PTS,"
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        f"subtitles={srt_file}:force_style='{style}'"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-i", str(src_mp4),
+            "-i", str(audio_path),
+            "-vf", vf,
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+            "-c:a", "aac", "-b:a", "128k",
+            "-t", f"{dur:.3f}",
+            str(out_mp4),
+        ],
+        check=True,
+    )
 
 def get_youtube_client():
     creds = Credentials(
         token=None,
-        refresh_token="".join(os.environ["YT_REFRESH_TOKEN"].split()).strip("\"'}"),
-        token_uri=SCHEME + "oauth2." + "googleapis.com" + "/token",
-        client_id="".join(os.environ["YT_CLIENT_ID"].split()),
-        client_secret="".join(os.environ["YT_CLIENT_SECRET"].split()),
-        scopes=YOUTUBE_SCOPES,
+        refresh_token=os.environ["YT_REFRESH_TOKEN"],
+        token_uri="https://googleapis.com",
+        client_id=os.environ["YT_CLIENT_ID"],
+        client_secret=os.environ["YT_CLIENT_SECRET"],
+        scopes=["https://googleapis.com"],
     )
     return build("youtube", "v3", credentials=creds)
 
-
-  
-
-
-def pick_fresh_topic() -> str:
-    used = (
-        set(HISTORY_FILE.read_text(encoding="utf-8").splitlines())
-        if HISTORY_FILE.exists()
-        else set()
-    )
-    candidates = []
-    for url in RSS_FEEDS:
-        feed = feedparser.parse(url)
-        for rank, entry in enumerate(feed.entries[:15]):
-            title = entry.get("title", "").strip()
-            if not title or title in used:
-                continue
-            raw_traffic = str(entry.get("ht_approx_traffic", "0"))
-            digits = "".join(ch for ch in raw_traffic if ch.isdigit())
-            traffic = int(digits) if digits else 0
-            if "M" in raw_traffic.upper():
-                traffic *= 1_000_000
-            elif "K" in raw_traffic.upper():
-                traffic *= 1_000
-            summary = entry.get("ht_news_item_title", "") or entry.get("summary", "")
-            label = f"{title} — {summary[:120]}" if summary else title
-            candidates.append((traffic, -rank, title, label))
-
-    if not candidates:
-        return "One wild everyday science fact most people miss"
-    candidates.sort(reverse=True)
-    return candidates[0][3]
-
-
-
-def build_best_plan(topic: str) -> ShortPlan:
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    prompt = f"""
-Create 3 distinct 26-to-32 second viral YouTube Short story scripts inspired by: "{topic}".
-Styles:
-1. Unbelievable true historical or survival story
-2. Wild human experiment or psychological twist
-3. Crazy real-world heist, invention, or record
-
-Rules for each candidate:
-- Return exactly 5 fast-paced scenes (total spoken length: 25 to 32 seconds).
-- Write every narration line in natural conversational Hindi using Devanagari script, keeping English words (like YouTube, phone, police, bank, AI) in English letters.
-- Each scene narration must be 1 punchy, high-energy sentence (8 to 11 words), no emojis or hashtags.
-- Scene 1 must hook the viewer in the very first 2 seconds with a shocking twist.
-- Scene 5 must end with a loop phrase (like "...kyunki") that flows straight back into Scene 1 on replay.
-- Keep title catchy under 80 characters.
-- Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
-"""
-
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_json_schema=CandidateBatch.model_json_schema(),
-                ),
-            )
-            break
-        except Exception:
-            if attempt == 2:
-                raise
-            time.sleep(15)
-
-         
-    batch = CandidateBatch.model_validate_json(response.text)
-    best = max(
-        batch.candidates,
-        key=lambda c: c.hook_score + c.clarity_score + c.visual_variety_score,
-    )
-    print(f"Selected angle: {best.angle}")
-    return best.plan
-
-
-def generate_image(prompt: str, out_path: Path) -> None:
-    account_id = os.environ["CLOUDFLARE_ACCOUNT_ID"]
-    token = os.environ["CLOUDFLARE_API_TOKEN"] 
-    url = (
-        "https://"
-        + "api."
-        + "cloudflare.com"
-        + f"/client/v4/accounts/{account_id}"
-        + "/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    )
-
-
-    resp = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {token}"},
-        json={"prompt": f"{prompt}, {STYLE_GUIDE}", "steps": 4},
-        timeout=90,
-    )
-    resp.raise_for_status()
-    img_b64 = resp.json()["result"]["image"]
-    out_path.write_bytes(base64.b64decode(img_b64))
-
-
-def generate_voice_and_srt(text: str, mp3_path: Path, srt_path: Path) -> None:
-    voices = ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "en-IN-PrabhatNeural"]
-    raw_mp3 = mp3_path.with_name(mp3_path.stem + "_raw.mp3")
-    for attempt in range(3):
-        voice = voices[attempt]
-        result = subprocess.run(
-            [
-                "edge-tts",
-                "--voice",
-                voice,
-                "--rate=+14%",
-                "--pitch=-2Hz",
-                "--text",
-                text,
-                "--write-media",
-                str(raw_mp3),
-                "--write-subtitles",
-                str(srt_path),
-            ]
-        )
-        if result.returncode == 0 and raw_mp3.exists():
-            subprocess.run(
-                [
-                    "ffmpeg", "-y",
-                    "-i", str(raw_mp3),
-                    "-af", "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-45dB:stop_periods=-1:stop_duration=0.14:stop_threshold=-45dB",
-                    str(mp3_path),
-                ],
-                check=True,
-            )
-            return
-        time.sleep(3)
-    raise RuntimeError("edge-tts failed across all fallback voices")
-
-
-
-def media_duration(path: Path) -> float:
-    out = subprocess.check_output(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        text=True,
-    ).strip()
-    return max(float(out), 2.5)
-
-
-def render_scene_clip(img_path: Path, audio_path: Path, clip_path: Path, idx: int, caption_text: str = "") -> None:
-    import json
-    dur = media_duration(audio_path)
-    gestures = ["reacting", "talking", "talking", "pointing", "thoughtful"]
-    accents = ["#00e5ff", "#ff3d71", "#ffd600", "#00e676", "#a855f7"]
-    cfg = {
-        "duration": dur,
-        "fps": 24,
-        "scene_idx": idx,
-        "gesture": gestures[idx % len(gestures)],
-        "accent": accents[idx % len(accents)],
-        "caption": caption_text,
+def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:
+    title = plan.title if "#Shorts" in plan.title else f"{plan.title[:88]} #Shorts"
+    body = {
+        "snippet": {
+            "title": title[:100],
+            "description": f"{plan.description}\n\n#Shorts #Animation #HindiFacts",
+            "tags": list(dict.fromkeys(plan.tags + ["Shorts", "Animation", "Hindi"]))[:15],
+            "categoryId": "27",
+        },
+        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
     }
-    raw_mp4 = clip_path.with_name(clip_path.stem + "_raw.mp4")
-    cfg_path = clip_path.with_suffix(".json")
-    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
-    subprocess.run(
-        ["blender", "-b", "--python-exit-code", "1", "-P", "render_blender_scene.py", "--", str(cfg_path), str(raw_mp4)],
-        check=True,
+    media = MediaFileUpload(str(video_path), mimetype="video/mp4", resumable=True)
+    req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    resp = None
+    while resp is None:
+        _, resp = req.next_chunk()
+    return resp["id"]
+
+def main() -> None:
+    uploaded_clips = sorted(CLIPS_DIR.glob("clip_*.mp4"))
+
+    # MODE 1: No video clips in clips/ yet -> Generate detailed choreography script & save story_plan.json
+    if len(uploaded_clips) < 5 or not PLAN_FILE.exists():
+        topic = pick_fresh_topic()
+        print(f"Generating detailed choreography plan for: {topic}")
+        plan = build_best_plan(topic)
+        payload = {
+            "topic": topic,
+            "title": plan.title,
+            "description": plan.description,
+            "tags": plan.tags,
+            "scenes": [s.model_dump() for s in plan.scenes],
+        }
+        PLAN_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("Saved story_plan.json! Copy the 5 motion_prompt lines into Kaggle Wan 2.1 I2V with hero_2d.png.")
+        return
+
+    # MODE 2: All 5 clips exist in clips/ -> Generate ElevenLabs voiceover, sync captions, mix audio, upload!
+    raw_plan = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
+    plan = ShortCandidate(
+        title=raw_plan["title"],
+        description=raw_plan["description"],
+        tags=raw_plan["tags"],
+        hook_score=10,
+        clarity_score=10,
+        visual_variety_score=10,
+        scenes=[Scene(**s) for s in raw_plan["scenes"]],
     )
-    
+
+    synced_clips = []
+    for idx, scene in enumerate(plan.scenes):
+        mp3_p = WORK_DIR / f"voice_{idx}.mp3"
+        out_p = WORK_DIR / f"synced_{idx}.mp4"
+        generate_voiceover(scene.narration, mp3_p)
+        sync_clip_and_captions(uploaded_clips[idx], mp3_p, out_p, scene.narration)
+        synced_clips.append(out_p)
+
+    concat_txt = WORK_DIR / "concat.txt"
+    concat_txt.write_text("\n".join(f"file '{c.resolve()}'" for c in synced_clips), encoding="utf-8")
+    merged = WORK_DIR / "merged.mp4"
+    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(merged)], check=True)
+
+    final_mp4 = WORK_DIR / "final_short.mp4"
     subprocess.run(
         [
             "ffmpeg", "-y",
-            "-i", str(raw_mp4),
-            "-i", str(audio_path),
-            "-c:v", "copy",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-shortest",
-            str(clip_path),
+            "-i", str(merged),
+            "-f", "lavfi", "-i", "aevalsrc=0.04*sin(2*PI*55*t)*(0.6+0.4*sin(2*PI*2.2*t)):s=44100",
+            "-filter_complex", "[0:a]volume=1.15[v];[1:a]volume=0.18[bg];[v][bg]amix=inputs=2:duration=first[a]",
+            "-map", "0:v", "-map", "[a]",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+            str(final_mp4),
         ],
         check=True,
     )
-
-def combine_with_captions(
-    clips: list[Path], srts: list[Path], durations: list[float], output_mp4: Path
-) -> None:
-    concat_file = WORK_DIR / "concat.txt"
-    concat_file.write_text(
-        "\n".join(f"file '{c.resolve()}'" for c in clips) + "\n", encoding="utf-8"
-    )
-    merged = WORK_DIR / "merged.mp4"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat_file),
-            "-c",
-            "copy",
-            str(merged),
-        ],
-        check=True,
-    )
-    import shutil
-    shutil.copy2(merged, output_mp4)
-
-    
-def upload_short(youtube, video_path: Path, plan: ShortPlan) -> str:
-    body = {
-        "snippet": {
-            "title": f"{plan.title[:85]} #Shorts",
-            "description": f"{plan.description}\n\n#Shorts #AIAnimation",
-            "tags": plan.tags[:12],
-            "categoryId": "24",
-        },
-        "status": {
-            "privacyStatus": "public",
-            "selfDeclaredMadeForKids": False,
-            "containsSyntheticMedia": True,
-        },
-    }
-    request = youtube.videos().insert(
-        part="snippet,status",
-        body=body,
-        media_body=MediaFileUpload(str(video_path), chunksize=-1, resumable=True),
-    )
-    return request.execute()["id"]
-
-
-def reply_to_new_comments(youtube, max_replies: int = 5) -> None:
-    channel_id = (
-        youtube.channels().list(part="id", mine=True).execute()["items"][0]["id"]
-    )
-    threads = (
-        youtube.commentThreads()
-        .list(
-            part="snippet,replies",
-            allThreadsRelatedToChannelId=channel_id,
-            maxResults=15,
-            order="time",
-        )
-        .execute()
-        .get("items", [])
-    )
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    sent = 0
-    for item in threads:
-        if sent >= max_replies:
-            break
-        top = item["snippet"]["topLevelComment"]
-        author_id = top["snippet"].get("authorChannelId", {}).get("value")
-        existing_replies = item.get("replies", {}).get("comments", [])
-        already_replied = any(
-            r["snippet"].get("authorChannelId", {}).get("value") == channel_id
-            for r in existing_replies
-        )
-        if author_id == channel_id or already_replied:
-            continue
-
-        viewer_text = top["snippet"]["textOriginal"]
-        reply = client.models.generate_content(
-            model="gemini-3.5-flash",
-            contents=(
-                "Write one friendly, natural YouTube comment reply (under 18 words, "
-                f"no spam links or hashtags) to: {viewer_text}"
-            ),
-        ).text.strip()
-        youtube.comments().insert(
-            part="snippet",
-            body={
-                "snippet": {
-                    "parentId": top["id"],
-                    "textOriginal": reply,
-                }
-            },
-        ).execute()
-        sent += 1
-
-
-def main() -> None:
-    topic = pick_fresh_topic()
-    print(f"Selected topic: {topic}")
-    plan = build_best_plan(topic)
-
-    clips, srts, durations = [], [], []
-    for idx, scene in enumerate(plan.scenes):
-        img_p = WORK_DIR / f"scene_{idx}.jpg"
-        mp3_p = WORK_DIR / f"scene_{idx}.mp3"
-        srt_p = WORK_DIR / f"scene_{idx}.srt"
-        clip_p = WORK_DIR / f"clip_{idx}.mp4"
-
-        # generate_image(scene.image_prompt, img_p)
-        generate_voice_and_srt(scene.narration, mp3_p, srt_p)
-        render_scene_clip(img_p, mp3_p, clip_p, idx, scene.narration)
-
-
-        clips.append(clip_p)
-        srts.append(srt_p)
-        durations.append(media_duration(clip_p))
-
-    final_mp4 = WORK_DIR / "final_short.mp4"
-    combine_with_captions(clips, srts, durations, final_mp4)
 
     youtube = get_youtube_client()
     video_id = upload_short(youtube, final_mp4, plan)
     print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
 
     with HISTORY_FILE.open("a", encoding="utf-8") as fh:
-            fh.write(f"{topic.split(' — ')[0]}\n")
+        fh.write(f"{raw_plan['topic'].split(' — ')[0]}\n")
 
-
-    reply_to_new_comments(youtube, max_replies=5)
-
+    for old_clip in uploaded_clips:
+        old_clip.unlink()
+    PLAN_FILE.unlink(missing_ok=True)
 
 if __name__ == "__main__":
     main()
+

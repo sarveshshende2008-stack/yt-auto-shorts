@@ -277,13 +277,14 @@ def build_synced_scene_clip(scene: Scene, idx: int, audio_path: Path, out_mp4: P
 def get_youtube_client():
     creds = Credentials(
         token=None,
+        refresh_token=os.environ["YT_REFRESH_TOKEN"],
         token_uri="https://" + "googleapis.com",
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
         scopes=["https://" + "googleapis.com"],
- 
     )
     return build("youtube", "v3", credentials=creds)
+
 
 def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:
     title = plan.title if "#Shorts" in plan.title else f"{plan.title[:88]} #Shorts"

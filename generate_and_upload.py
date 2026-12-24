@@ -8,6 +8,7 @@ from typing import List
 import requests
 import feedparser
 from pydantic import BaseModel, Field
+from gradio_client import Client, handle_file
 from google import genai
 from google.genai import types
 from google.oauth2.credentials import Credentials
@@ -16,9 +17,7 @@ from googleapiclient.http import MediaFileUpload
 
 WORK_DIR = Path("build")
 WORK_DIR.mkdir(exist_ok=True)
-CLIPS_DIR = Path("clips")
-CLIPS_DIR.mkdir(exist_ok=True)
-PLAN_FILE = Path("story_plan.json")
+HERO_IMAGE = Path("hero_2d.png")
 HISTORY_FILE = Path("used_topics.txt")
 HISTORY_FILE.touch(exist_ok=True)
 
@@ -35,7 +34,7 @@ HERO_DESC = (
 
 class Scene(BaseModel):
     narration: str = Field(description="1 punchy spoken sentence in Hinglish (Hindi in Devanagari, English words/numbers in English letters), 8-11 words")
-    motion_prompt: str = Field(description="Detailed step-by-step biomechanical action choreography, prop interaction, 3D room environment, and camera angle for Wan 2.1 I2V")
+    motion_prompt: str = Field(description="Detailed step-by-step biomechanical action choreography, prop interaction, 3D room environment, and camera angle")
 
 class ShortCandidate(BaseModel):
     title: str
@@ -53,44 +52,105 @@ def pick_fresh_topic() -> str:
     used = {line.strip().lower() for line in HISTORY_FILE.read_text(encoding="utf-8").splitlines() if line.strip()}
     for url in RSS_FEEDS:
         feed = feedparser.parse(url)
-        for entry in feed.entries[:20]:
+        for entry in feed.entries[:25]:
             title = entry.get("title", "").strip()
             if not title or not title.isascii() or title.lower() in used:
                 continue
             return title
-    return "Psychological trick that controls human focus in 5 seconds"
+    return f"Unbelievable real-world mystery #{int(time.time()) % 1000}"
 
 def build_best_plan(topic: str) -> ShortCandidate:
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = f"""
-Create 3 distinct 25-to-30 second viral 2D-character-in-3D-world YouTube Short story scripts inspired by: "{topic}".
+Create 3 distinct 24-to-30 second viral 2D-character-in-3D-world YouTube Short story scripts inspired by: "{topic}".
 Styles:
 1. Shocking true historical event or survival story with real names and numbers
-2. Wild human psychology experiment or mind-bending science discovery
-
+2. Wild human psychology experiment or mind-bending science fact
 3. Crazy real-world heist, book secret, or invention
 
 Rules for each candidate:
-- Return exactly 5 fast-paced scenes (total spoken length: 25 to 30 seconds).
+- Return exactly 5 fast-paced scenes (total spoken length: 24 to 30 seconds).
 - narration: Write Hindi words in clean Devanagari script, and ALWAYS write English words and numbers in English letters/digits (8 to 11 words per scene, no emojis/hashtags). Scene 1 must hook in 2 seconds; Scene 5 must end with "...kyunki" (क्योंकि) so it loops seamlessly into Scene 1.
-- motion_prompt: Write a rich 45-to-65 word English video-generation prompt starting with "{HERO_DESC}". Describe:
-  1) Exact 3D environment (e.g., cozy 3D library, sunlit 3D bedroom gym, dark 3D vault, rooftop at night)
-  2) Exact starting pose and step-by-step physical motion (e.g., placing palms shoulder-width on the wooden floor, bending elbows to lower chest, pushing up; OR picking up a thick red hardcover book, opening the pages with both hands, pointing at a diagram while explaining)
-  3) Facial expression & camera shot (e.g., determined eyes, medium side-angle tracking shot, 24fps smooth animation).
+- motion_prompt: Write a rich 45-to-60 word English video-generation prompt starting with "{HERO_DESC}". Describe:
+  1) Exact 3D environment (e.g., cozy 3D library, sunlit 3D bedroom, dark 3D vault, rooftop at night)
+  2) Exact starting pose and step-by-step physical motion (e.g., picking up a thick red hardcover book, opening the pages with both hands, pointing at a glowing diagram while explaining)
+  3) Facial expression & camera shot (e.g., wide shocked eyes, medium tracking shot, 24fps smooth animation).
 - Keep title catchy in English/Hinglish under 75 characters.
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
-    resp = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=CandidateBatch,
-            temperature=0.85,
-        ),
-    )
-    batch = CandidateBatch.model_validate_json(resp.text)
-    return max(batch.candidates, key=lambda c: c.hook_score + c.clarity_score + c.visual_variety_score)
+    last_err = None
+    for model_name in ["gemini-3.5-flash-lite", "gemini-2.5-flash"]:
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=CandidateBatch,
+                    temperature=0.85,
+                ),
+            )
+            batch = CandidateBatch.model_validate_json(resp.text)
+            return max(batch.candidates, key=lambda c: c.hook_score + c.clarity_score + c.visual_variety_score)
+        except Exception as e:
+            last_err = e
+            print(f"{model_name} temporary error: {e}")
+            time.sleep(3)
+    raise RuntimeError(f"All Gemini models failed: {last_err}")
+
+def generate_ai_video_clip(motion_prompt: str, raw_mp4: Path, idx: int) -> bool:
+    if not HERO_IMAGE.exists():
+        return False
+
+    try:
+        print(f"Scene {idx}: requesting Wan 2.2 ZeroGPU I2V...")
+        client = Client("zerogpu-aoti/wan2-2-fp8da-aoti-faster", verbose=False)
+        res = client.predict(
+            input_image=handle_file(str(HERO_IMAGE)),
+            prompt=motion_prompt,
+            steps=6,
+            duration_seconds=3.5,
+            guidance_scale=1.0,
+            guidance_scale_2=1.0,
+            seed=42 + idx,
+            randomize_seed=True,
+            api_name="/generate_video",
+        )
+        vid_path = res[0]["video"] if isinstance(res[0], dict) else res[0]
+        if vid_path and Path(vid_path).exists():
+            shutil.copy2(vid_path, raw_mp4)
+            print(f"Scene {idx}: Wan 2.2 clip ready!")
+            return True
+    except Exception as e:
+        print(f"Scene {idx}: Wan 2.2 Space busy/unavailable ({e}), trying LTX-Video...")
+
+    try:
+        client = Client("Lightricks/ltx-video-distilled", verbose=False)
+        res = client.predict(
+            prompt=motion_prompt,
+            negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted",
+            input_image_filepath=handle_file(str(HERO_IMAGE)),
+            input_video_filepath=None,
+            height_ui=768,
+            width_ui=512,
+            mode="image-to-video",
+            duration_ui=3.5,
+            ui_frames_to_use=9,
+            seed_ui=100 + idx,
+            randomize_seed=True,
+            ui_guidance_scale=1.0,
+            improve_texture_flag=True,
+            api_name="/image_to_video",
+        )
+        vid_path = res[0]["video"] if isinstance(res[0], dict) else res[0]
+        if vid_path and Path(vid_path).exists():
+            shutil.copy2(vid_path, raw_mp4)
+            print(f"Scene {idx}: LTX-Video clip ready!")
+            return True
+    except Exception as e:
+        print(f"Scene {idx}: LTX-Video Space unavailable ({e}), using kinetic hero fallback.")
+
+    return False
 
 def generate_voiceover(text: str, mp3_path: Path) -> None:
     raw_mp3 = mp3_path.with_name(mp3_path.stem + "_raw.mp3")
@@ -101,7 +161,6 @@ def generate_voiceover(text: str, mp3_path: Path) -> None:
     if api_key and voice_id:
         r = requests.post(
             f"https://elevenlabs.io{voice_id}",
-
             headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             json={
                 "text": text,
@@ -144,14 +203,14 @@ def media_duration(path: Path) -> float:
     ).strip()
     return max(0.5, float(out))
 
-def sync_clip_and_captions(src_mp4: Path, audio_path: Path, out_mp4: Path, caption: str) -> None:
+def build_synced_scene_clip(scene: Scene, idx: int, audio_path: Path, out_mp4: Path) -> None:
     dur = media_duration(audio_path)
-    src_dur = media_duration(src_mp4)
-    speed_factor = dur / src_dur
+    raw_ai_mp4 = WORK_DIR / f"ai_raw_{idx}.mp4"
+    got_ai_video = generate_ai_video_clip(scene.motion_prompt, raw_ai_mp4, idx)
 
     srt_file = out_mp4.with_suffix(".srt")
-    words = caption.split()
-    chunks = [" ".join(words[k:k+3]) for k in range(0, len(words), 3)] or [caption]
+    words = scene.narration.split()
+    chunks = [" ".join(words[k:k+3]) for k in range(0, len(words), 3)] or [scene.narration]
     step = dur / len(chunks)
     lines = []
     for i, ch in enumerate(chunks):
@@ -170,24 +229,49 @@ def sync_clip_and_captions(src_mp4: Path, audio_path: Path, out_mp4: Path, capti
         "BackColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,"
         "Alignment=2,MarginV=55,MarginL=24,MarginR=24"
     )
-    vf = (
-        f"setpts={speed_factor:.4f}*PTS,"
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
-        f"subtitles={srt_file}:force_style='{style}'"
-    )
-    subprocess.run(
-        [
-            "ffmpeg", "-y",
-            "-i", str(src_mp4),
-            "-i", str(audio_path),
-            "-vf", vf,
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
-            "-c:a", "aac", "-b:a", "128k",
-            "-t", f"{dur:.3f}",
-            str(out_mp4),
-        ],
-        check=True,
-    )
+
+    if got_ai_video:
+        src_dur = media_duration(raw_ai_mp4)
+        speed_factor = dur / src_dur
+        vf = (
+            f"setpts={speed_factor:.4f}*PTS,"
+            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            f"subtitles={srt_file}:force_style='{style}'"
+        )
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-i", str(raw_ai_mp4),
+                "-i", str(audio_path),
+                "-vf", vf,
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+                "-c:a", "aac", "-b:a", "128k",
+                "-t", f"{dur:.3f}",
+                str(out_mp4),
+            ],
+            check=True,
+        )
+    else:
+        frames = int(dur * 24) + 2
+        zoom = "1.0+0.0018*on" if idx % 2 == 0 else "1.12-0.0015*on"
+        vf = (
+            "scale=1200:2134:force_original_aspect_ratio=increase,crop=1200:2134,"
+            f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s=1080x1920:fps=24,"
+            f"subtitles={srt_file}:force_style='{style}'"
+        )
+        subprocess.run(
+            [
+                "ffmpeg", "-y",
+                "-loop", "1", "-i", str(HERO_IMAGE),
+                "-i", str(audio_path),
+                "-vf", vf,
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+                "-c:a", "aac", "-b:a", "128k",
+                "-t", f"{dur:.3f}",
+                str(out_mp4),
+            ],
+            check=True,
+        )
 
 def get_youtube_client():
     creds = Credentials(
@@ -219,42 +303,17 @@ def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:
     return resp["id"]
 
 def main() -> None:
-    uploaded_clips = sorted(CLIPS_DIR.glob("clip_*.mp4"))
-
-    # MODE 1: No video clips in clips/ yet -> Generate detailed choreography script & save story_plan.json
-    if len(uploaded_clips) < 5 or not PLAN_FILE.exists():
-        topic = pick_fresh_topic()
-        print(f"Generating detailed choreography plan for: {topic}")
-        plan = build_best_plan(topic)
-        payload = {
-            "topic": topic,
-            "title": plan.title,
-            "description": plan.description,
-            "tags": plan.tags,
-            "scenes": [s.model_dump() for s in plan.scenes],
-        }
-        PLAN_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        print("Saved story_plan.json! Copy the 5 motion_prompt lines into Kaggle Wan 2.1 I2V with hero_2d.png.")
-        return
-
-    # MODE 2: All 5 clips exist in clips/ -> Generate ElevenLabs voiceover, sync captions, mix audio, upload!
-    raw_plan = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
-    plan = ShortCandidate(
-        title=raw_plan["title"],
-        description=raw_plan["description"],
-        tags=raw_plan["tags"],
-        hook_score=10,
-        clarity_score=10,
-        visual_variety_score=10,
-        scenes=[Scene(**s) for s in raw_plan["scenes"]],
-    )
+    topic = pick_fresh_topic()
+    print(f"Selected fresh topic: {topic}")
+    plan = build_best_plan(topic)
+    print(f"Winning title: {plan.title}")
 
     synced_clips = []
     for idx, scene in enumerate(plan.scenes):
         mp3_p = WORK_DIR / f"voice_{idx}.mp3"
         out_p = WORK_DIR / f"synced_{idx}.mp4"
         generate_voiceover(scene.narration, mp3_p)
-        sync_clip_and_captions(uploaded_clips[idx], mp3_p, out_p, scene.narration)
+        build_synced_scene_clip(scene, idx, mp3_p, out_p)
         synced_clips.append(out_p)
 
     concat_txt = WORK_DIR / "concat.txt"
@@ -281,12 +340,7 @@ def main() -> None:
     print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
 
     with HISTORY_FILE.open("a", encoding="utf-8") as fh:
-        fh.write(f"{raw_plan['topic'].split(' — ')[0]}\n")
-
-    for old_clip in uploaded_clips:
-        old_clip.unlink()
-    PLAN_FILE.unlink(missing_ok=True)
+        fh.write(f"{topic}\n")
 
 if __name__ == "__main__":
     main()
-

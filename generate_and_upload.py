@@ -278,10 +278,10 @@ def get_youtube_client():
     creds = Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN"],
-        token_uri="https://" + "googleapis.com",
+        token_uri="https://" + "googleapis.com" + "/token",
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
-        scopes=["https://" + "googleapis.com"],
+        scopes=["https://" + "www.googleapis.com" + "/auth/youtube.force-ssl"],
     )
     return build("youtube", "v3", credentials=creds)
 

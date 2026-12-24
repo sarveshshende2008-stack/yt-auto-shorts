@@ -22,8 +22,8 @@ HISTORY_FILE = Path("used_topics.txt")
 HISTORY_FILE.touch(exist_ok=True)
 
 RSS_FEEDS = [
-    "https://google.com",
-    "https://google.com",
+    "https://" + "google.com",
+    "https://" + "google.com",
 ]
 
 HERO_DESC = (
@@ -160,7 +160,8 @@ def generate_voiceover(text: str, mp3_path: Path) -> None:
 
     if api_key and voice_id:
         r = requests.post(
-     f"https://elevenlabs.io{voice_id}",
+    "https://" + f"api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+
      headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             json={
                 "text": text,
@@ -276,11 +277,11 @@ def build_synced_scene_clip(scene: Scene, idx: int, audio_path: Path, out_mp4: P
 def get_youtube_client():
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"],
-                token_uri="https://googleapis.com",
+        token_uri="https://" + "googleapis.com",
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
-        scopes=["https://googleapis.com"],
+        scopes=["https://" + "googleapis.com"],
+ 
     )
     return build("youtube", "v3", credentials=creds)
 

@@ -277,11 +277,11 @@ def get_youtube_client():
     creds = Credentials(
         token=None,
         refresh_token=os.environ["YT_REFRESH_TOKEN"],
-        token_uri="https://googleapis.com",
+                token_uri="https://googleapis.com",
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
         scopes=["https://googleapis.com"],
-
+    )
     return build("youtube", "v3", credentials=creds)
 
 def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:

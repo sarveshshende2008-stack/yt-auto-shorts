@@ -160,8 +160,8 @@ def generate_voiceover(text: str, mp3_path: Path) -> None:
 
     if api_key and voice_id:
         r = requests.post(
-            f"https://elevenlabs.io{voice_id}",
-            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+     f"https://elevenlabs.io{voice_id}",
+     headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             json={
                 "text": text,
                 "model_id": "eleven_flash_v2_5",
@@ -281,7 +281,7 @@ def get_youtube_client():
         client_id=os.environ["YT_CLIENT_ID"],
         client_secret=os.environ["YT_CLIENT_SECRET"],
         scopes=["https://googleapis.com"],
-    )
+
     return build("youtube", "v3", credentials=creds)
 
 def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:
@@ -338,6 +338,7 @@ def main() -> None:
     youtube = get_youtube_client()
     video_id = upload_short(youtube, final_mp4, plan)
     print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
+
 
     with HISTORY_FILE.open("a", encoding="utf-8") as fh:
         fh.write(f"{topic}\n")

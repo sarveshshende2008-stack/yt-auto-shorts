@@ -22,19 +22,26 @@ HISTORY_FILE = Path("used_topics.txt")
 HISTORY_FILE.touch(exist_ok=True)
 
 RSS_FEEDS = [
-    "https://" + "google.com",
-    "https://" + "google.com",
+    "https://" + "google.com" + "/trending/rss?geo=IN",
+    "https://" + "google.com" + "/rss/headlines/section/topic/SCIENCE?hl=en-IN&gl=IN&ceid=IN:en",
 ]
 
+ART_STYLE = (
+    "clean 2D flat-shaded cartoon animation style with crisp thin dark ink outlines, "
+    "Pixar-inspired expressive faces, vibrant colors, rich 3D cinematic environment lighting, "
+    "vertical 9:16 framing, no text, no watermarks"
+)
+
 HERO_DESC = (
-    "the exact same 20-year-old Indian boy mascot in clean 2D flat-shaded cartoon "
-    "animation style with thin dark ink outlines, royal blue hoodie, dark joggers, "
-    "white sneakers, messy black hair, expressive large cartoon eyes"
+    f"the exact same 20-year-old Indian boy mascot in {ART_STYLE}, wearing a bright "
+    "royal blue hoodie, dark joggers, white sneakers, messy black hair, large expressive eyes"
 )
 
 class Scene(BaseModel):
-    narration: str = Field(description="1 punchy spoken sentence in Hinglish (Hindi in Devanagari, English words/numbers in English letters), 8-11 words")
-    motion_prompt: str = Field(description="Detailed step-by-step biomechanical action choreography, prop interaction, 3D room environment, and camera angle")
+    narration: str = Field(description="1 punchy spoken sentence in Hinglish (Hindi in Devanagari, English words/numbers spelled out like '2 lakh dollars'), 8-11 words")
+    use_hero: bool = Field(description="True if our blue-hoodie mascot is the main character in this shot; False if this shot shows other story characters like a pilot, FBI agents, scientist, or crowd")
+    scene_image_prompt: str = Field(description="Detailed 2D cartoon illustration prompt describing all characters present (such as a stressed airplane pilot in cockpit, or FBI agents), their outfits, props, and 3D environment")
+    motion_prompt: str = Field(description="Detailed step-by-step action choreography, character movement, prop interaction, and camera motion")
 
 class ShortCandidate(BaseModel):
     title: str
@@ -70,16 +77,17 @@ Styles:
 
 Rules for each candidate:
 - Return exactly 5 fast-paced scenes (total spoken length: 24 to 30 seconds).
-- narration: Write Hindi words in clean Devanagari script, and ALWAYS write English words and numbers in English letters/digits (8 to 11 words per scene, no emojis/hashtags). Scene 1 must hook in 2 seconds; Scene 5 must end with "...kyunki" (क्योंकि) so it loops seamlessly into Scene 1.
-- motion_prompt: Write a rich 45-to-60 word English video-generation prompt starting with "{HERO_DESC}". Describe:
-  1) Exact 3D environment (e.g., cozy 3D library, sunlit 3D bedroom, dark 3D vault, rooftop at night)
-  2) Exact starting pose and step-by-step physical motion (e.g., picking up a thick red hardcover book, opening the pages with both hands, pointing at a glowing diagram while explaining)
-  3) Facial expression & camera shot (e.g., wide shocked eyes, medium tracking shot, 24fps smooth animation).
+- narration: Write Hindi words in clean Devanagari script, and write English words/numbers clearly without currency symbols (write "2 lakh dollars" instead of "$200,000", 8 to 11 words per scene, no emojis). Scene 1 must hook in 2 seconds; Scene 5 must end with "...kyunki" (क्योंकि) so it loops seamlessly into Scene 1.
+- Multi-character casting (use_hero):
+  * Use use_hero=True in Scenes 1, 3, and 5 when our main blue-hoodie mascot narrates, reacts, or acts out the scene.
+  * Use use_hero=False in Scenes 2 and 4 whenever the story mentions OTHER characters (for example: an airplane pilot in a cockpit, FBI detectives, a scientist, or witnesses) so the viewer actually sees those characters!
+- scene_image_prompt: Describe the exact characters, props, and 3D setting in "{ART_STYLE}". If use_hero=True, start with "{HERO_DESC}". If use_hero=False, describe the other characters (e.g., "A nervous middle-aged airline pilot in uniform sitting inside a glowing 3D airplane cockpit at night, {ART_STYLE}").
+- motion_prompt: Describe step-by-step physical motion, facial expression, prop interaction, and camera movement for this scene.
 - Keep title catchy in English/Hinglish under 75 characters.
 - Score hook_score, clarity_score, and visual_variety_score honestly from 1 to 10.
 """
     last_err = None
-    for model_name in ["gemini-3.5-flash-lite", "gemini-2.5-flash"]:
+    for model_name in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite"]:
         try:
             resp = client.models.generate_content(
                 model=model_name,
@@ -98,15 +106,44 @@ Rules for each candidate:
             time.sleep(3)
     raise RuntimeError(f"All Gemini models failed: {last_err}")
 
-def generate_ai_video_clip(motion_prompt: str, raw_mp4: Path, idx: int) -> bool:
-    if not HERO_IMAGE.exists():
+def generate_scene_seed_image(scene: Scene, idx: int) -> Path:
+    if scene.use_hero and HERO_IMAGE.exists():
+        return HERO_IMAGE
+
+    hf_token = os.environ.get("HF_TOKEN", "").strip() or None
+    seed_img = WORK_DIR / f"seed_{idx}.png"
+    try:
+        print(f"Scene {idx}: generating custom multi-character 2D art frame...")
+        img_client = Client("black-forest-labs/FLUX.1-schnell", token=hf_token, verbose=False)
+        res = img_client.predict(
+            prompt=scene.scene_image_prompt,
+            seed=77 + idx,
+            randomize_seed=True,
+            width=576,
+            height=1024,
+            num_inference_steps=4,
+            api_name="/infer",
+        )
+        out_path = res[0] if isinstance(res, (list, tuple)) else res
+        if out_path and Path(out_path).exists():
+            shutil.copy2(out_path, seed_img)
+            print(f"Scene {idx}: custom character frame ready!")
+            return seed_img
+    except Exception as e:
+        print(f"Scene {idx}: FLUX image fallback ({e})")
+    return HERO_IMAGE
+
+def generate_ai_video_clip(seed_image: Path, motion_prompt: str, raw_mp4: Path, idx: int) -> bool:
+    if not seed_image.exists():
         return False
+
+    hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 
     try:
         print(f"Scene {idx}: requesting Wan 2.2 ZeroGPU I2V...")
-        client = Client("zerogpu-aoti/wan2-2-fp8da-aoti-faster", verbose=False)
+        client = Client("zerogpu-aoti/wan2-2-fp8da-aoti-faster", token=hf_token, verbose=False)
         res = client.predict(
-            input_image=handle_file(str(HERO_IMAGE)),
+            input_image=handle_file(str(seed_image)),
             prompt=motion_prompt,
             steps=6,
             duration_seconds=3.5,
@@ -122,14 +159,14 @@ def generate_ai_video_clip(motion_prompt: str, raw_mp4: Path, idx: int) -> bool:
             print(f"Scene {idx}: Wan 2.2 clip ready!")
             return True
     except Exception as e:
-        print(f"Scene {idx}: Wan 2.2 Space busy/unavailable ({e}), trying LTX-Video...")
+        print(f"Scene {idx}: Wan 2.2 Space busy ({e}), trying LTX-Video...")
 
     try:
-        client = Client("Lightricks/ltx-video-distilled", verbose=False)
+        client = Client("Lightricks/ltx-video-distilled", token=hf_token, verbose=False)
         res = client.predict(
             prompt=motion_prompt,
             negative_prompt="worst quality, inconsistent motion, blurry, jittery, distorted",
-            input_image_filepath=handle_file(str(HERO_IMAGE)),
+            input_image_filepath=handle_file(str(seed_image)),
             input_video_filepath=None,
             height_ui=768,
             width_ui=512,
@@ -148,7 +185,7 @@ def generate_ai_video_clip(motion_prompt: str, raw_mp4: Path, idx: int) -> bool:
             print(f"Scene {idx}: LTX-Video clip ready!")
             return True
     except Exception as e:
-        print(f"Scene {idx}: LTX-Video Space unavailable ({e}), using kinetic hero fallback.")
+        print(f"Scene {idx}: LTX-Video unavailable ({e}), using kinetic scene image.")
 
     return False
 
@@ -160,9 +197,8 @@ def generate_voiceover(text: str, mp3_path: Path) -> None:
 
     if api_key and voice_id:
         r = requests.post(
-    "https://" + f"api.elevenlabs.io/v1/text-to-speech/{voice_id}",
-
-     headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+            "https://" + "api.elevenlabs.io" + f"/v1/text-to-speech/{voice_id}",
+            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             json={
                 "text": text,
                 "model_id": "eleven_flash_v2_5",
@@ -206,8 +242,9 @@ def media_duration(path: Path) -> float:
 
 def build_synced_scene_clip(scene: Scene, idx: int, audio_path: Path, out_mp4: Path) -> None:
     dur = media_duration(audio_path)
+    seed_img = generate_scene_seed_image(scene, idx)
     raw_ai_mp4 = WORK_DIR / f"ai_raw_{idx}.mp4"
-    got_ai_video = generate_ai_video_clip(scene.motion_prompt, raw_ai_mp4, idx)
+    got_ai_video = generate_ai_video_clip(seed_img, scene.motion_prompt, raw_ai_mp4, idx)
 
     srt_file = out_mp4.with_suffix(".srt")
     words = scene.narration.split()
@@ -263,7 +300,7 @@ def build_synced_scene_clip(scene: Scene, idx: int, audio_path: Path, out_mp4: P
         subprocess.run(
             [
                 "ffmpeg", "-y",
-                "-loop", "1", "-i", str(HERO_IMAGE),
+                "-loop", "1", "-i", str(seed_img),
                 "-i", str(audio_path),
                 "-vf", vf,
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
@@ -284,7 +321,6 @@ def get_youtube_client():
         scopes=["https://" + "www." + "googleapis.com" + "/auth/youtube.force-ssl"],
     )
     return build("youtube", "v3", credentials=creds)
-
 
 def upload_short(youtube, video_path: Path, plan: ShortCandidate) -> str:
     title = plan.title if "#Shorts" in plan.title else f"{plan.title[:88]} #Shorts"
@@ -339,8 +375,7 @@ def main() -> None:
 
     youtube = get_youtube_client()
     video_id = upload_short(youtube, final_mp4, plan)
-    print(f"Uploaded YouTube Short: https://youtube.com{video_id}")
-
+    print("Uploaded YouTube Short: https://" + "youtube.com" + f"/shorts/{video_id}")
 
     with HISTORY_FILE.open("a", encoding="utf-8") as fh:
         fh.write(f"{topic}\n")

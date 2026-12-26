@@ -13,6 +13,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   canvas { display: block; }
 </style>
 <script src="https://unpkg.com"></script>
+
 </head>
 <body>
 <script>

@@ -29,13 +29,14 @@ ESCALATION_TOPICS = [
 ]
 
 class Scene(BaseModel):
-    level_badge: str = Field(description="Short uppercase top badge like 'THE HOOK', 'LEVEL 1: WOOD', 'LEVEL 2: IRON', ..., 'LEVEL 5: TITANIUM' (max 24 chars)")
+    level_badge: str = Field(description="Short uppercase top badge like 'THE HOOK', 'LEVEL 1: WOOD', ..., 'LEVEL 5: TITANIUM' (max 24 chars)")
     narration: str = Field(description="1 calm, gripping spoken sentence in Hinglish (Hindi in Devanagari, English terms and numbers spelled out cleanly without symbols), 10-14 words")
-    set_theme: str = Field(description="Must be one of: 'ship_deck', 'castle_siege', 'bank_vault', 'deep_ocean', 'snow_peak', 'secret_lab'")
-    prop_type: str = Field(description="Must be one of: 'cannon', 'shield', 'gold_bars', 'submarine', 'rocket', 'crate'")
-    hero_action: str = Field(description="Must be one of: 'explaining', 'shocked', 'pointing', 'loading_prop', 'dodging', 'celebrating'")
+    bg_hex: str = Field(description="Dark atmospheric background hex color matching the scene mood, e.g. '#0b1628', '#1c1218', '#071921'")
+    floor_hex: str = Field(description="Ground/floor hex color, e.g. '#4a2e18', '#333842', '#1e293b'")
+    accent_hex: str = Field(description="Vibrant hex accent color for rim lighting and level badge, e.g. '#00e5ff', '#ff3d71', '#ffd600'")
+    hero_action: str = Field(description="Must be one of: 'explaining', 'shocked', 'pointing', 'loading_prop', 'celebrating'")
     has_second_char: bool = Field(description="True if a second stickman character (crewmate, rival, guard) appears in this scene")
-    accent_hex: str = Field(description="Vibrant hex accent color for rim lighting and level badge, e.g. '#00e5ff', '#ff3d71', '#ffd600', '#00e676', '#a855f7'")
+    threejs_scene_code: str = Field(description="Valid Three.js JS snippet adding custom 3D environment objects & animated story props into `propGroup` (at x=0.75, y=0, z=0.2) and `envGroup` (background z=-3 to -6). Use standard THREE geometries (BoxGeometry, CylinderGeometry, SphereGeometry, ConeGeometry, TorusGeometry) and MeshStandardMaterial. Optionally define `propGroup.userData.animate = (t) => { ... };` to animate moving parts!")
 
 class ShortCandidate(BaseModel):
     title: str
@@ -72,7 +73,8 @@ Rules for each candidate:
 - Return exactly 6 scenes (Scene 0 = Hook, Scenes 1 to 5 = Level 1 through Level 5; total spoken length: 40 to 45 seconds).
 - level_badge: Short uppercase English label (e.g., "THE HOOK", "LEVEL 1: ROUND SHOT", ..., "LEVEL 5: RODMAN GUN").
 - narration: Calm, gripping storytelling in Hinglish (Hindi in clean Devanagari script, English technical names and numbers spelled out clearly without currency/math symbols like $ or %, 10 to 14 words per scene). Scene 5 must end with "...kyunki" (क्योंकि) so it loops smoothly back into Scene 0!
-- Pick matching set_theme, prop_type, hero_action, has_second_char, and accent_hex for every scene so the 3D world changes and escalates visually.
+- Pick matching bg_hex, floor_hex, accent_hex, hero_action, and has_second_char for every scene.
+- threejs_scene_code: Write 12-25 lines of clean Three.js JavaScript building the EXACT 3D environment and story objects mentioned in `narration` (e.g. a glowing furnace + red-hot cannonball + tongs; or a medieval catapult + boulder + stone tower; or an ironclad warship). Add foreground interactive objects to `propGroup` (centered around x=0,y=0,z=0 inside propGroup) and background scenery to `envGroup`. Attach `propGroup.userData.animate = (t) => { ... };` so the object moves dynamically! Do not use external textures or fonts.
 - Keep title catchy like "{topic} #Shorts" under 75 characters.
 - Score hook_score, escalation_score, and visual_detail_score honestly from 1 to 10.
 """

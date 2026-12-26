@@ -25,24 +25,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core
 
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install Python dependencies and Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
 
-      - name: Generate choreography script OR assemble & upload Short
+      - name: Run 6-Stage Modular Short Pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: python generate_and_upload.py
+        run: python run_pipeline.py
 
-      - name: Save story plan and used topics
+      - name: Save used topic
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@github.com"
-          git add -A
-          git diff --staged --quiet || git commit -m "chore: update story plan and logs"
+          git add used_topics.txt
+          git diff --staged --quiet || git commit -m "chore: log used topic"
           git push

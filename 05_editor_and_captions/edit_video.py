@@ -34,7 +34,7 @@ def build_scene_subtitles(narration: str, dur: float, srt_path: Path) -> None:
 def run() -> None:
     plan = json.loads(SCRIPT_FILE.read_text(encoding="utf-8"))
     scenes = plan["scenes"]
-    print(f"[STAGE 5/6] Editing & adding badges + captions for {len(scenes)} scenes...")
+    print(f"[STAGE 5/6] Editing with flash cuts, impact SFX & captions for {len(scenes)} scenes...")
 
     synced_clips = []
     for idx, scene in enumerate(scenes):
@@ -50,28 +50,33 @@ def run() -> None:
 
         badge_text = (scene.get("level_badge") or f"LEVEL {idx}").replace("'", "").replace(":", " -")
         sub_style = (
-            "FontName=Noto Sans Devanagari,FontSize=15,Bold=1,"
+            "FontName=Noto Sans Devanagari,FontSize=16,Bold=1,"
             "PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,"
             "BackColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,"
-            "Alignment=2,MarginV=55,MarginL=24,MarginR=24"
+            "Alignment=2,MarginV=58,MarginL=24,MarginR=24"
         )
+        # Flash-cut entry (white fade-in over 0.14s) + styled top Level Badge + bottom captions
         vf = (
             f"setpts={pts_scale:.4f}*PTS,"
+            "fade=t=in:st=0:d=0.14:color=white,"
             f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-            f"text='{badge_text}':fontcolor=white:fontsize=38:"
-            f"box=1:boxcolor=black@0.65:boxborderw=16:"
-            f"x=(w-text_w)/2:y=130,"
+            f"text='{badge_text}':fontcolor=white:fontsize=36:"
+            f"box=1:boxcolor=0x090d16@0.82:boxborderw=18:"
+            f"x=(w-text_w)/2:y=125,"
             f"subtitles={srt_path}:force_style='{sub_style}'"
         )
 
-        # Mix voiceover + subtle whoosh SFX at scene cut
+        # Mix voiceover + crisp whoosh + deep bass impact hit on every scene cut
         subprocess.run(
             [
                 "ffmpeg", "-y",
                 "-i", str(raw_mp4),
                 "-i", str(mp3_path),
-                "-f", "lavfi", "-t", "0.22", "-i", "anoisesrc=color=pink:amplitude=0.12:sample_rate=44100",
-                "-filter_complex", "[2:a]afade=t=in:ss=0:d=0.05,afade=t=out:st=0.08:d=0.14[sfx];[1:a][sfx]amix=inputs=2:duration=first[a]",
+                "-f", "lavfi", "-t", "0.24", "-i", "anoisesrc=color=pink:amplitude=0.16:sample_rate=44100",
+                "-f", "lavfi", "-t", "0.28", "-i", "aevalsrc=0.22*sin(2*PI*(95-180*t)*t)*exp(-10*t):s=44100",
+                "-filter_complex",
+                "[2:a]afade=t=in:ss=0:d=0.04,afade=t=out:st=0.08:d=0.16[whoosh];"
+                "[1:a][whoosh][3:a]amix=inputs=3:duration=first:normalize=0[a]",
                 "-map", "0:v", "-map", "[a]",
                 "-vf", vf,
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
@@ -93,8 +98,8 @@ def run() -> None:
         [
             "ffmpeg", "-y",
             "-i", str(merged),
-            "-f", "lavfi", "-i", "aevalsrc=0.035*sin(2*PI*55*t)*(0.6+0.4*sin(2*PI*2.2*t)):s=44100",
-            "-filter_complex", "[0:a]volume=1.15[v];[1:a]volume=0.15[bg];[v][bg]amix=inputs=2:duration=first[a]",
+            "-f", "lavfi", "-i", "aevalsrc=0.032*sin(2*PI*55*t)*(0.6+0.4*sin(2*PI*2.2*t)):s=44100",
+            "-filter_complex", "[0:a]volume=1.18[v];[1:a]volume=0.14[bg];[v][bg]amix=inputs=2:duration=first:normalize=0[a]",
             "-map", "0:v", "-map", "[a]",
             "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
             str(final_mp4),
@@ -105,3 +110,4 @@ def run() -> None:
 
 if __name__ == "__main__":
     run()
+

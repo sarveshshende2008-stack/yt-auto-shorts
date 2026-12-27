@@ -12,7 +12,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   html, body { margin: 0; padding: 0; overflow: hidden; background: #070912; }
   canvas { display: block; }
 </style>
-<script src="https://unpkg.com"></script>
+<script src="three.min.js"></script>
 
 </head>
 <body>

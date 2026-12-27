@@ -29,14 +29,15 @@ ESCALATION_TOPICS = [
 ]
 
 class Scene(BaseModel):
-    level_badge: str = Field(description="Short uppercase top badge like 'THE HOOK', 'LEVEL 1: WOOD', ..., 'LEVEL 5: TITANIUM' (max 24 chars)")
-    narration: str = Field(description="1 calm, gripping spoken sentence in Hinglish (Hindi in Devanagari, English terms and numbers spelled out cleanly without symbols), 10-14 words")
-    bg_hex: str = Field(description="Dark atmospheric background hex color matching the scene mood, e.g. '#0b1628', '#1c1218', '#071921'")
-    floor_hex: str = Field(description="Ground/floor hex color, e.g. '#4a2e18', '#333842', '#1e293b'")
-    accent_hex: str = Field(description="Vibrant hex accent color for rim lighting and level badge, e.g. '#00e5ff', '#ff3d71', '#ffd600'")
-    hero_action: str = Field(description="Must be one of: 'explaining', 'shocked', 'pointing', 'loading_prop', 'celebrating'")
-    has_second_char: bool = Field(description="True if a second stickman character (crewmate, rival, guard) appears in this scene")
-    threejs_scene_code: str = Field(description="Valid Three.js JS snippet adding custom 3D environment objects & animated story props into `propGroup` (at x=0.75, y=0, z=0.2) and `envGroup` (background z=-3 to -6). Use standard THREE geometries (BoxGeometry, CylinderGeometry, SphereGeometry, ConeGeometry, TorusGeometry) and MeshStandardMaterial. Optionally define `propGroup.userData.animate = (t) => { ... };` to animate moving parts!")
+    level_badge: str = Field(description="Short uppercase top badge like 'THE HOOK', 'LEVEL 1: WOOD', ..., 'LEVEL 5: NUCLEAR' (max 24 chars)")
+    narration: str = Field(description="1 calm, gripping spoken sentence in Hinglish (Hindi in Devanagari, English terms and numbers spelled out cleanly without symbols), 12-16 words")
+    environment_set: str = Field(description="Must be one of: 'spy_bunker', 'night_city_alley', 'pirate_ship_deck', 'castle_courtyard', 'deep_ocean_trench', 'space_launch_pad'")
+    prop_model: str = Field(description="Must be one of: 'spy_camera', 'poison_umbrella', 'nuclear_briefcase', 'pirate_cannon', 'siege_catapult', 'knight_armor', 'submarine', 'space_rocket', 'katana_stand', 'treasure_chest'")
+    hero_costume: str = Field(description="Must be one of: 'spy_fedora', 'pirate_hat', 'knight_helm', 'astronaut_visor', 'scientist_glasses', 'default'")
+    hero_action: str = Field(description="Must be one of: 'inspecting_prop', 'shocked_reaction', 'explaining_animated', 'firing_or_triggering', 'victory_pose'")
+    camera_style: str = Field(description="Must be one of: 'orbital_sweep', 'low_angle_hero', 'over_shoulder_prop', 'dramatic_closeup'")
+    has_second_char: bool = Field(description="True if a second stickman character (rival agent, crewmate, guard) appears in this scene")
+    accent_hex: str = Field(description="Vibrant rim-light hex color matching the danger level, e.g. '#00e5ff', '#38bdf8', '#facc15', '#fb923c', '#ff2a5f'")
 
 class ShortCandidate(BaseModel):
     title: str
@@ -63,18 +64,17 @@ def run() -> None:
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     prompt = f"""
-Create 3 distinct 40-to-45 second viral "Levels of X" 3D Stickman YouTube Short scripts inspired by: "{topic}".
+Create 3 distinct 38-to-42 second viral "Levels of X" 3D Stickman YouTube Short scripts inspired by: "{topic}".
 Model the storytelling after top viral escalation Shorts (like Ricks Clips "Levels of Pirate Cannonballs"):
 - Start with a shocking comparison hook ("Agar aapko lagta hai basic cannonball khatarnak thi, toh Level 5 dekh kar hosh ud jayenge...").
 - Escalate through 5 real, historically or scientifically accurate tiers from basic -> clever/weird -> brutal -> insane -> ultimate extreme.
-- Every single scene must explain vivid physical mechanics (how the object is loaded, fired, worn, or triggered) rather than vague adjectives.
+- Every single scene must explain vivid physical mechanics (how the object is loaded, fired, hidden, or triggered) rather than vague adjectives.
 
 Rules for each candidate:
-- Return exactly 6 scenes (Scene 0 = Hook, Scenes 1 to 5 = Level 1 through Level 5; total spoken length: 40 to 45 seconds).
-- level_badge: Short uppercase English label (e.g., "THE HOOK", "LEVEL 1: ROUND SHOT", ..., "LEVEL 5: RODMAN GUN").
-- narration: Calm, gripping storytelling in Hinglish (Hindi in clean Devanagari script, English technical names and numbers spelled out clearly without currency/math symbols like $ or %, 10 to 14 words per scene). Scene 5 must end with "...kyunki" (क्योंकि) so it loops smoothly back into Scene 0!
-- Pick matching bg_hex, floor_hex, accent_hex, hero_action, and has_second_char for every scene.
-- threejs_scene_code: Write 12-25 lines of clean Three.js JavaScript building the EXACT 3D environment and story objects mentioned in `narration` (e.g. a glowing furnace + red-hot cannonball + tongs; or a medieval catapult + boulder + stone tower; or an ironclad warship). Add foreground interactive objects to `propGroup` (centered around x=0,y=0,z=0 inside propGroup) and background scenery to `envGroup`. Attach `propGroup.userData.animate = (t) => { ... };` so the object moves dynamically! Do not use external textures or fonts.
+- Return exactly 6 scenes (Scene 0 = Hook, Scenes 1 to 5 = Level 1 through Level 5; total spoken length: 38 to 42 seconds).
+- level_badge: Short uppercase English label (e.g., "THE HOOK", "LEVEL 1: TESSINA CAMERA", ..., "LEVEL 5: DEAD HAND").
+- narration: Calm, gripping storytelling in Hinglish (Hindi in clean Devanagari script, English technical names and numbers spelled out clearly without symbols like $ or %, 12 to 16 words per scene). Scene 5 must end with "...kyunki" (क्योंकि) so it loops smoothly back into Scene 0!
+- Pick a matching `environment_set`, `prop_model`, `hero_costume`, `hero_action`, `camera_style`, `has_second_char`, and `accent_hex` for every scene so the 3D world, costume, prop, and camera angle change dynamically on every single cut!
 - Keep title catchy like "{topic} #Shorts" under 75 characters.
 - Score hook_score, escalation_score, and visual_detail_score honestly from 1 to 10.
 """
@@ -114,3 +114,4 @@ Rules for each candidate:
 
 if __name__ == "__main__":
     run()
+

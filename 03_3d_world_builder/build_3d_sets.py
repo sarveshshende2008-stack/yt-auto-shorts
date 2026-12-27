@@ -199,6 +199,11 @@ window.renderAtTime = function(t, totalDur) {
 """
 
 def build_scene_html(scene_cfg: dict, out_html: Path) -> None:
+    import urllib.request
+    js_file = out_html.parent / "three.min.js"
+    if not js_file.exists():
+        url = "https://" + "cdnjs." + "cloudflare.com" + "/ajax/libs/three.js/r128/three.min.js"
+        urllib.request.urlretrieve(url, js_file)
     html = HTML_TEMPLATE.replace("__SCENE_CFG__", json.dumps(scene_cfg))
     out_html.write_text(html, encoding="utf-8")
 
